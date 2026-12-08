@@ -302,18 +302,20 @@ def family_summary():
 # ─────────────────────────────────────────────
 # SIMILARITY HELPERS
 # ─────────────────────────────────────────────
-# Default cosine weight for every search. Jaccard always gets the rest (1 − cosine weight).
-DEFAULT_COSINE_WEIGHT = 0.9
+# Fixed weights for every search: Similarity = 0.90 × Cosine + 0.10 × Jaccard
+COSINE_WEIGHT = 0.9
+JACCARD_WEIGHT = 1 - COSINE_WEIGHT
+SIMILARITY_FORMULA = f'Similarity = {COSINE_WEIGHT:.2f} × Cosine + {JACCARD_WEIGHT:.2f} × Jaccard'
 
 
-def score_query(q, cw=DEFAULT_COSINE_WEIGHT):
+def score_query(q):
     """
     Score one query note vector against every fragrance.
     `q` is a 1 × 1,649 sparse row: an existing fragrance (Dupe Finder) or a vector
     built from chosen notes or a brand (Find Your Scent). Same engine either way:
       Cosine   on the weighted vectors (L2-normalised)
       Jaccard  on the binarised vectors (note present / absent)
-      Combined = cw × Cosine + (1 − cw) × Jaccard
+      Combined = 0.90 × Cosine + 0.10 × Jaccard   (COSINE_WEIGHT, JACCARD_WEIGHT)
     Returns three arrays with one value per fragrance.
     """
     q = sp.csr_matrix(q, dtype=np.float32)
@@ -323,13 +325,13 @@ def score_query(q, cw=DEFAULT_COSINE_WEIGHT):
     union = q_bin.sum() + bin_sz - inter
     union[union == 0] = 1
     jac = inter / union
-    return cos, jac, cw * cos + (1 - cw) * jac
+    return cos, jac, COSINE_WEIGHT * cos + JACCARD_WEIGHT * jac
 
 
-def rank_matches(q, q_notes, top_n=10, cw=DEFAULT_COSINE_WEIGHT, exclude=None):
+def rank_matches(q, q_notes, top_n=10, exclude=None):
     """Top-N fragrances for query vector `q`. `exclude` is a boolean mask of rows to leave out;
     `q_notes` is the query's note set, used for the shared-note pills."""
-    cos, jac, combined = score_query(q, cw)
+    cos, jac, combined = score_query(q)
     if exclude is not None:
         combined[exclude] = -1
     top_idx = np.argsort(combined)[::-1][:top_n]
@@ -353,7 +355,7 @@ def rank_matches(q, q_notes, top_n=10, cw=DEFAULT_COSINE_WEIGHT, exclude=None):
     return pd.DataFrame(rows)
 
 
-def find_similar(idx, top_n=10, cw=DEFAULT_COSINE_WEIGHT, exclude_brand=True, same_gender=False):
+def find_similar(idx, top_n=10, exclude_brand=True, same_gender=False):
     exclude = np.zeros(len(df), bool)
     exclude[idx] = True
     if exclude_brand:
@@ -361,7 +363,7 @@ def find_similar(idx, top_n=10, cw=DEFAULT_COSINE_WEIGHT, exclude_brand=True, sa
     if same_gender:
         exclude |= (df['Gender'] != df.at[idx, 'Gender']).values
     q_notes = notes_of(idx)
-    return rank_matches(X[idx], q_notes, top_n, cw, exclude), len(q_notes)
+    return rank_matches(X[idx], q_notes, top_n, exclude), len(q_notes)
 
 # ─────────────────────────────────────────────
 # FIND YOUR SCENT HELPERS
@@ -723,16 +725,13 @@ if page == DUPE_FINDER:
         c1, c2 = st.columns(2)
         with c1:
             top_n = st.slider('Number of matches', 5, 20, 8)
-            cw = st.slider('Cosine weight', 0.0, 1.0, DEFAULT_COSINE_WEIGHT, 0.05,
-                           help='Higher = emphasise note layering (top / heart / base). '
-                                'Lower = emphasise the plain overlap of notes (Jaccard).')
+            st.caption(SIMILARITY_FORMULA)
         with c2:
             exclude_brand = st.toggle('Other brands only', value=True,
                                       help="Hide flankers and variants from the same house, which aren't really dupes")
             same_gender = st.toggle('Same gender only', value=False)
-            st.caption(f'Combined score = {cw:.2f} × Cosine + {1 - cw:.2f} × Jaccard')
 
-    results, n_q = find_similar(query, top_n=top_n, cw=cw,
+    results, n_q = find_similar(query, top_n=top_n,
                                 exclude_brand=exclude_brand, same_gender=same_gender)
 
     left, right = st.columns([5, 6], gap='large')
@@ -961,15 +960,12 @@ elif page == FIND_YOUR_SCENT:
         c1, c2 = st.columns(2)
         with c1:
             top_n = st.slider('Number of matches', 5, 20, 8, key='fys_top_n')
-            cw = st.slider('Cosine weight', 0.0, 1.0, DEFAULT_COSINE_WEIGHT, 0.05, key='fys_cw',
-                           help='Higher = emphasise note layering (top / heart / base). '
-                                'Lower = emphasise the plain overlap of notes (Jaccard).')
+            st.caption(SIMILARITY_FORMULA)
         with c2:
             if mode != 'Pick notes I like':
                 exclude_brand = st.toggle('Other brands only', value=True, key='fys_other_brands',
                                           help='Leave out fragrances from the brand you picked')
             gender = st.selectbox('Gender', ['Any', 'Women', 'Men', 'Unisex'], key='fys_gender')
-            st.caption(f'Combined score = {cw:.2f} × Cosine + {1 - cw:.2f} × Jaccard')
     if gender != 'Any':
         exclude |= (df['Gender'] != gender.lower()).values
 
@@ -1018,7 +1014,7 @@ elif page == FIND_YOUR_SCENT:
         card_args = None
         csv_name = f"find_your_scent_{df.at[pick, 'Perfume Name'][:30]}.csv"
 
-    results = rank_matches(q, q_notes, top_n=top_n, cw=cw, exclude=exclude)
+    results = rank_matches(q, q_notes, top_n=top_n, exclude=exclude)
 
     left, right = st.columns([5, 6], gap='large')
     with left:
