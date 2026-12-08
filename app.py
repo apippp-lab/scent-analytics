@@ -684,7 +684,9 @@ def build_scent_map(highlight_idx=None, sample_n=5000, mask=None, color_by='fami
 # ─────────────────────────────────────────────
 # SIDEBAR
 # ─────────────────────────────────────────────
-PAGES = ['✦  Dupe Finder', '↝  Scent Journey Navigator', '⌗  Interactive Scent Map', '◎  Find Your Scent']
+FIND_YOUR_SCENT, DUPE_FINDER = '◎  Find Your Scent', '✦  Dupe Finder'
+SCENT_JOURNEY, SCENT_MAP = '↝  Scent Journey Navigator', '⌗  Interactive Scent Map'
+PAGES = [FIND_YOUR_SCENT, DUPE_FINDER, SCENT_JOURNEY, SCENT_MAP]      # sidebar order
 with st.sidebar:
     render("""
     <div class="sa-brand">
@@ -703,7 +705,7 @@ with st.sidebar:
 # ─────────────────────────────────────────────
 # PAGE 1: DUPE FINDER
 # ─────────────────────────────────────────────
-if page == PAGES[0]:
+if page == DUPE_FINDER:
     page_header('Dupe Finder', 'Find the scent you love, from another house',
                 'Pick a fragrance. We compare its top, heart and base notes against all '
                 f'{len(df):,} fragrances and rank the closest matches.')
@@ -752,7 +754,7 @@ if page == PAGES[0]:
 # ─────────────────────────────────────────────
 # PAGE 2: SCENT JOURNEY
 # ─────────────────────────────────────────────
-elif page == PAGES[1]:
+elif page == SCENT_JOURNEY:
     page_header('Scent Journey Navigator', 'Move between scents one step at a time',
                 'Choose where you are and where you want to go. Each stop is a real fragrance '
                 'that sits between the two on the scent map, so the change never feels abrupt.')
@@ -851,7 +853,7 @@ elif page == PAGES[1]:
 # ─────────────────────────────────────────────
 # PAGE 3: SCENT MAP
 # ─────────────────────────────────────────────
-elif page == PAGES[2]:
+elif page == SCENT_MAP:
     page_header('Interactive Scent Map', 'The whole library, laid out by how it smells',
                 'Every dot is one fragrance, placed by UMAP from its notes. Fragrances close together '
                 'share similar notes. Hover a dot for details, scroll to zoom, drag to pan.')
@@ -903,7 +905,7 @@ elif page == PAGES[2]:
 # ─────────────────────────────────────────────
 # PAGE 4: FIND YOUR SCENT
 # ─────────────────────────────────────────────
-elif page == PAGES[3]:
+elif page == FIND_YOUR_SCENT:
     page_header('Find Your Scent', 'New to fragrances? Start here',
                 'Tell us the notes you like — or a scent you already know — '
                 "and we'll find fragrances that fit.")
