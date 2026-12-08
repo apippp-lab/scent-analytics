@@ -302,29 +302,34 @@ def family_summary():
 # ─────────────────────────────────────────────
 # SIMILARITY HELPERS
 # ─────────────────────────────────────────────
-def cosine_scores(idx):
-    return (X_norm @ X_norm[idx].T).toarray().ravel()
-
-
-def jaccard_scores(idx):
-    inter = (X_bin @ X_bin[idx].T).toarray().ravel()
-    union = bin_sz[idx] + bin_sz - inter
+def score_query(q, cw=0.6):
+    """
+    Score one query note vector against every fragrance.
+    `q` is a 1 × 1,649 sparse row: an existing fragrance (Dupe Finder) or a vector
+    built from chosen notes or a brand (Find Your Scent). Same engine either way:
+      Cosine   on the weighted vectors (L2-normalised)
+      Jaccard  on the binarised vectors (note present / absent)
+      Combined = cw × Cosine + (1 − cw) × Jaccard
+    Returns three arrays with one value per fragrance.
+    """
+    q = sp.csr_matrix(q, dtype=np.float32)
+    cos = (X_norm @ normalize(q, norm='l2').T).toarray().ravel()
+    q_bin = (q > 0).astype(np.float32)
+    inter = (X_bin @ q_bin.T).toarray().ravel()
+    union = q_bin.sum() + bin_sz - inter
     union[union == 0] = 1
-    return inter / union
+    jac = inter / union
+    return cos, jac, cw * cos + (1 - cw) * jac
 
 
-def find_similar(idx, top_n=10, cw=0.6, exclude_brand=True, same_gender=False):
-    cos = cosine_scores(idx)
-    jac = jaccard_scores(idx)
-    combined = cw * cos + (1 - cw) * jac
-    combined[idx] = -1
-    if exclude_brand:
-        combined[(df['Brand'] == df.at[idx, 'Brand']).values] = -1
-    if same_gender:
-        combined[(df['Gender'] != df.at[idx, 'Gender']).values] = -1
+def rank_matches(q, q_notes, top_n=10, cw=0.6, exclude=None):
+    """Top-N fragrances for query vector `q`. `exclude` is a boolean mask of rows to leave out;
+    `q_notes` is the query's note set, used for the shared-note pills."""
+    cos, jac, combined = score_query(q, cw)
+    if exclude is not None:
+        combined[exclude] = -1
     top_idx = np.argsort(combined)[::-1][:top_n]
 
-    q_notes = notes_of(idx)
     rows = []
     for rank, i in enumerate(top_idx, 1):
         shared = sorted(q_notes & notes_of(i))
@@ -341,7 +346,85 @@ def find_similar(idx, top_n=10, cw=0.6, exclude_brand=True, same_gender=False):
             'Shared Count'  : len(shared),
             'Shared Notes'  : ', '.join(shared) or '—',
         })
-    return pd.DataFrame(rows), len(q_notes)
+    return pd.DataFrame(rows)
+
+
+def find_similar(idx, top_n=10, cw=0.6, exclude_brand=True, same_gender=False):
+    exclude = np.zeros(len(df), bool)
+    exclude[idx] = True
+    if exclude_brand:
+        exclude |= (df['Brand'] == df.at[idx, 'Brand']).values
+    if same_gender:
+        exclude |= (df['Gender'] != df.at[idx, 'Gender']).values
+    q_notes = notes_of(idx)
+    return rank_matches(X[idx], q_notes, top_n, cw, exclude), len(q_notes)
+
+# ─────────────────────────────────────────────
+# FIND YOUR SCENT HELPERS
+# ─────────────────────────────────────────────
+NOTE_IDX = {n: j for j, n in enumerate(note_arr)}
+LAYER_WEIGHTS = {'Top': 0.5, 'Heart': 0.3, 'Base': 0.2}     # same weights as step3_preprocessing.py
+
+# One-tap note sets for beginners (all names exist in note_vocabulary.csv)
+STARTER_VIBES = {
+    'Fresh & Clean': ['bergamot', 'lemon', 'mint', 'sea notes'],
+    'Sweet & Cosy' : ['vanilla', 'tonka', 'caramel', 'musk'],
+    'Woody & Warm' : ['sandalwood', 'cedar', 'amber', 'patchouli'],
+    'Floral'       : ['rose', 'jasmine', 'peony', 'lily of the valley'],
+    'Spicy'        : ['pink pepper', 'cardamom', 'cinnamon', 'saffron'],
+    'Fruity'       : ['pear', 'peach', 'raspberry', 'black currant'],
+}
+
+# Notes ordered by how many fragrances use them, so common notes come first while typing
+NOTE_OPTIONS = note_arr[np.argsort(-np.asarray(X_bin.sum(axis=0)).ravel(), kind='stable')].tolist()
+
+
+def notes_query(layers):
+    """Query vector from chosen notes: each note gets its layer weight (Top 0.5, Heart 0.3, Base 0.2)."""
+    q = np.zeros(len(note_arr), np.float32)
+    for note, layer in layers.items():
+        q[NOTE_IDX[note]] = LAYER_WEIGHTS[layer]
+    return sp.csr_matrix(q)
+
+
+def brand_profile(brand):
+    """
+    A brand's average note vector, cut down to its signature notes. A large brand's
+    average touches hundreds of notes, which would make Jaccard near zero for every
+    fragrance, so only the k strongest notes are kept, where k is the brand's
+    average number of notes per fragrance.
+    """
+    rows = np.where(df['Brand'].values == brand)[0]
+    mean = np.asarray(X[rows].mean(axis=0)).ravel()
+    k = max(1, int(round(bin_sz[rows].mean())))
+    keep = np.argsort(-mean, kind='stable')[:k]
+    keep = keep[mean[keep] > 0]
+    q = np.zeros_like(mean, dtype=np.float32)
+    q[keep] = mean[keep]
+    return sp.csr_matrix(q), rows, note_arr[keep].tolist()
+
+
+@st.cache_resource(show_spinner=False)
+def accord_tables():
+    """Radar values for every fragrance, and for every note the average radar of
+    the fragrances that contain it (used to draw a radar for a set of notes)."""
+    P = np.array([accord_profile(i) for i in range(len(df))], dtype=np.float32)
+    counts = np.maximum(np.asarray(X_bin.sum(axis=0)).ravel(), 1)
+    note_P = np.asarray(X_bin.T @ P) / counts[:, None]
+    return P, note_P
+
+
+def notes_radar(q):
+    """
+    Implied radar for a note query. Averaging over thousands of fragrances pulls every
+    axis towards the dataset average, so each axis shows how much more common that
+    accord is among fragrances with these notes than across the whole dataset,
+    scaled so the strongest axis is 10.
+    """
+    P, note_P = accord_tables()
+    w = q.toarray().ravel()
+    lift = (w / w.sum()) @ note_P / np.maximum(P.mean(axis=0), 1e-6)
+    return (lift / lift.max() * 10).tolist()
 
 # ─────────────────────────────────────────────
 # SCENT JOURNEY HELPERS
@@ -478,6 +561,33 @@ def selection_card(i):
     </div>""")
 
 
+def query_card(eyebrow, title, meta, radar_vals, tiers, footer_label, footer_items, family=None):
+    """Summary card for a query that isn't one fragrance (chosen notes or a brand profile).
+    Uses the same layout and classes as selection_card."""
+    tiers_html = ''.join(
+        f'<div class="sa-tier"><div><b>{esc(name)}</b><small>{esc(sub)}</small></div>'
+        f'{chips([n.title() for n in notes])}</div>'
+        for name, sub, notes in tiers if notes)
+    footer = ''
+    if footer_items:
+        footer = (f'<div style="display:flex;flex-direction:column;gap:8px">'
+                  f'<span class="sa-label">{esc(footer_label)}</span>{chips(footer_items)}</div>')
+    render(f"""
+    <div class="sa-card sa-sel">
+      <div class="sa-sel-head">
+        <div>
+          <div class="sa-sel-brand">{esc(eyebrow)}</div>
+          <div class="sa-sel-name">{esc(title)}</div>
+          <div class="sa-meta">{meta}</div>
+        </div>
+        {radar_svg(radar_vals, fam_color(family) if family else GOLD)}
+      </div>
+      {f'<div>{fam_tag(family)}</div>' if family else ''}
+      <div>{tiers_html}</div>
+      {footer}
+    </div>""")
+
+
 def match_card(r, n_query_notes, top=False):
     pct = int(round(r['Combined'] * 100))
     shared = [n.title() for n in r['Shared Notes'].split(', ')] if r['Shared Count'] else []
@@ -574,7 +684,9 @@ def build_scent_map(highlight_idx=None, sample_n=5000, mask=None, color_by='fami
 # ─────────────────────────────────────────────
 # SIDEBAR
 # ─────────────────────────────────────────────
-PAGES = ['✦  Dupe Finder', '↝  Scent Journey Navigator', '⌗  Interactive Scent Map']
+FIND_YOUR_SCENT, DUPE_FINDER = '◎  Find Your Scent', '✦  Dupe Finder'
+SCENT_JOURNEY, SCENT_MAP = '↝  Scent Journey Navigator', '⌗  Interactive Scent Map'
+PAGES = [FIND_YOUR_SCENT, DUPE_FINDER, SCENT_JOURNEY, SCENT_MAP]      # sidebar order
 with st.sidebar:
     render("""
     <div class="sa-brand">
@@ -593,7 +705,7 @@ with st.sidebar:
 # ─────────────────────────────────────────────
 # PAGE 1: DUPE FINDER
 # ─────────────────────────────────────────────
-if page == PAGES[0]:
+if page == DUPE_FINDER:
     page_header('Dupe Finder', 'Find the scent you love, from another house',
                 'Pick a fragrance. We compare its top, heart and base notes against all '
                 f'{len(df):,} fragrances and rank the closest matches.')
@@ -642,7 +754,7 @@ if page == PAGES[0]:
 # ─────────────────────────────────────────────
 # PAGE 2: SCENT JOURNEY
 # ─────────────────────────────────────────────
-elif page == PAGES[1]:
+elif page == SCENT_JOURNEY:
     page_header('Scent Journey Navigator', 'Move between scents one step at a time',
                 'Choose where you are and where you want to go. Each stop is a real fragrance '
                 'that sits between the two on the scent map, so the change never feels abrupt.')
@@ -741,7 +853,7 @@ elif page == PAGES[1]:
 # ─────────────────────────────────────────────
 # PAGE 3: SCENT MAP
 # ─────────────────────────────────────────────
-else:
+elif page == SCENT_MAP:
     page_header('Interactive Scent Map', 'The whole library, laid out by how it smells',
                 'Every dot is one fragrance, placed by UMAP from its notes. Fragrances close together '
                 'share similar notes. Hover a dot for details, scroll to zoom, drag to pan.')
@@ -789,3 +901,141 @@ else:
           <div class="eg">e.g. <em>{esc(', '.join(f['examples']))}</em></div>
         </div>"""
     render(f'<div class="sa-fam-grid">{cards}</div>')
+
+# ─────────────────────────────────────────────
+# PAGE 4: FIND YOUR SCENT
+# ─────────────────────────────────────────────
+elif page == FIND_YOUR_SCENT:
+    page_header('Find Your Scent', 'New to fragrances? Start here',
+                'Tell us the notes you like — or a scent you already know — '
+                "and we'll find fragrances that fit.")
+
+    mode = st.radio('How do you want to start?', ['Pick notes I like', 'Start from a scent I know'],
+                    horizontal=True, key='fys_mode')
+
+    exclude = np.zeros(len(df), bool)
+    if mode == 'Pick notes I like':
+        st.session_state.setdefault('fys_notes', [])
+
+        def use_vibe(notes):
+            st.session_state['fys_notes'] = list(notes)
+
+        render('<div class="sa-section"><h3>Not sure? Start from a vibe</h3>'
+               '<span>One tap fills in a set of notes you can then change</span></div>')
+        vibe_cols = st.columns(len(STARTER_VIBES))
+        for col, (vibe, vibe_notes) in zip(vibe_cols, STARTER_VIBES.items()):
+            col.button(vibe, key=f'fys_vibe_{vibe}', on_click=use_vibe, args=(vibe_notes,),
+                       help=', '.join(n.title() for n in vibe_notes))
+
+        chosen = st.multiselect('Notes I like', NOTE_OPTIONS, key='fys_notes',
+                                format_func=str.title, placeholder='Type a note, e.g. vanilla, rose, cedar',
+                                help=f'Any of the {len(note_arr):,} notes in the dataset')
+        layers = {}
+        if chosen:
+            with st.expander('Place notes in a layer (optional)'):
+                st.caption('Untagged notes count as top notes (0.5). Heart notes count 0.3 and base '
+                           'notes 0.2, the same weights used to encode every fragrance.')
+                for note in chosen:
+                    layers[note] = st.radio(note.title(), list(LAYER_WEIGHTS), horizontal=True,
+                                            key=f'fys_layer_{note}')
+    else:
+        brands = df['Brand'].value_counts()
+        brand_list = sorted(brands.index, key=str.lower)
+        c1, c2 = st.columns(2)
+        with c1:
+            brand = st.selectbox('Brand', brand_list, index=brand_list.index('Chanel'), key='fys_brand',
+                                 format_func=lambda b: f'{b} ({brands[b]})',
+                                 help='Start typing a brand name. The number is how many of its fragrances are in the dataset.')
+        with c2:
+            members = df.index[df['Brand'] == brand]
+            members = sorted(members, key=lambda i: -df.at[i, 'Rating Count'])
+            pick = st.selectbox('Fragrance (optional)', [None] + members, key=f'fys_pick_{brand}',
+                                format_func=lambda i: "The brand's overall style" if i is None
+                                else df.at[i, 'Perfume Name'])
+
+    with st.expander('Search settings'):
+        c1, c2 = st.columns(2)
+        with c1:
+            top_n = st.slider('Number of matches', 5, 20, 8, key='fys_top_n')
+            cw = st.slider('Cosine weight', 0.0, 1.0, 0.6, 0.05, key='fys_cw',
+                           help='Higher = emphasise note layering (top / heart / base). '
+                                'Lower = emphasise the plain overlap of notes (Jaccard).')
+        with c2:
+            if mode != 'Pick notes I like':
+                exclude_brand = st.toggle('Other brands only', value=True, key='fys_other_brands',
+                                          help='Leave out fragrances from the brand you picked')
+            gender = st.selectbox('Gender', ['Any', 'Women', 'Men', 'Unisex'], key='fys_gender')
+            st.caption(f'Combined score = {cw:.2f} × Cosine + {1 - cw:.2f} × Jaccard')
+    if gender != 'Any':
+        exclude |= (df['Gender'] != gender.lower()).values
+
+    # Build the query vector and its summary card inputs
+    if mode == 'Pick notes I like':
+        if not chosen:
+            render('<p class="sa-sub" style="color:var(--gold)">Pick at least one note, or tap a vibe '
+                   'above, to see fragrances that match.</p>')
+            st.stop()
+        layers = {n: layers.get(n, 'Top') for n in chosen}
+        q, q_notes = notes_query(layers), set(chosen)
+        title = next((v for v, ns in STARTER_VIBES.items() if set(ns) == q_notes), 'Your own mix')
+        counts = pd.Series(layers.values()).value_counts()
+        meta = (f'<span class="sa-tag">{len(chosen)} notes</span>' +
+                ''.join(f'<span class="sa-tag gold">{n} × {layer} {LAYER_WEIGHTS[layer]}</span>'
+                        for layer, n in counts.items()))
+        card_args = dict(eyebrow='Your notes', title=title, meta=meta, radar_vals=notes_radar(q),
+                         tiers=[(layer, sub, [n for n in chosen if layers[n] == layer])
+                                for layer, sub in [('Top', 'weight 0.5'), ('Heart', 'weight 0.3'),
+                                                   ('Base', 'weight 0.2')]],
+                         footer_label='', footer_items=[])
+        csv_name = 'find_your_scent_notes.csv'
+    elif pick is None:
+        q, rows, signature = brand_profile(brand)
+        q_notes = set(signature)
+        if exclude_brand:
+            exclude |= (df['Brand'] == brand).values
+        sub = df.loc[rows]
+        top_family = sub['KMeans_Scent_Family'].value_counts().index[0]
+        top_gender = sub['Gender'].value_counts().index[0]
+        accs = pd.Series([a for lst in sub['Accords'] for a in lst[:3]]).value_counts().index[:5]
+        meta = (f'<span class="sa-tag">{len(rows)} fragrances</span>'
+                f'<span class="sa-tag">Mostly {esc(top_gender.title())}</span>'
+                f'<span class="sa-tag gold">★ {sub["Rating"].mean():.2f}</span>')
+        card_args = dict(eyebrow='Brand profile', title=brand, meta=meta,
+                         radar_vals=accord_tables()[0][rows].mean(axis=0).tolist(),
+                         tiers=[('Signature', 'most typical first', signature)],
+                         footer_label="Most common accords across the brand",
+                         footer_items=[a.title() for a in accs], family=top_family)
+        csv_name = f'find_your_scent_{brand[:30]}.csv'
+    else:
+        q, q_notes = X[pick], notes_of(pick)
+        exclude[pick] = True
+        if exclude_brand:
+            exclude |= (df['Brand'] == brand).values
+        card_args = None
+        csv_name = f"find_your_scent_{df.at[pick, 'Perfume Name'][:30]}.csv"
+
+    results = rank_matches(q, q_notes, top_n=top_n, cw=cw, exclude=exclude)
+
+    left, right = st.columns([5, 6], gap='large')
+    with left:
+        render(f'<div class="sa-section"><h3>{"Your notes" if mode == "Pick notes I like" else "Your selection"}</h3></div>')
+        if card_args is None:
+            selection_card(pick)
+        else:
+            if mode == 'Pick notes I like':
+                card_args['family'] = results['Scent Family'].value_counts().index[0]
+            query_card(**card_args)
+    with right:
+        render(f'<div class="sa-section"><h3>Top {len(results)} matches</h3>'
+               f'<span>Ranked by combined score</span></div>')
+        for k, row in results.iterrows():
+            match_card(row, len(q_notes), top=(k == 0))
+
+    render('<div class="sa-section" style="margin-top:18px"><h3>Where they sit on the scent map</h3>'
+           '<span>Your matches, over a 5,000-fragrance sample</span></div>')
+    show_chart(build_scent_map(highlight_idx=results['idx'].tolist(), height=460))
+
+    st.download_button(
+        '⬇  Download results as CSV',
+        data=results.drop(columns='idx').to_csv(index=False),
+        file_name=csv_name, mime='text/csv', key='fys_csv')
