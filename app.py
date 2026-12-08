@@ -302,7 +302,11 @@ def family_summary():
 # ─────────────────────────────────────────────
 # SIMILARITY HELPERS
 # ─────────────────────────────────────────────
-def score_query(q, cw=0.6):
+# Default cosine weight for every search. Jaccard always gets the rest (1 − cosine weight).
+DEFAULT_COSINE_WEIGHT = 0.9
+
+
+def score_query(q, cw=DEFAULT_COSINE_WEIGHT):
     """
     Score one query note vector against every fragrance.
     `q` is a 1 × 1,649 sparse row: an existing fragrance (Dupe Finder) or a vector
@@ -322,7 +326,7 @@ def score_query(q, cw=0.6):
     return cos, jac, cw * cos + (1 - cw) * jac
 
 
-def rank_matches(q, q_notes, top_n=10, cw=0.6, exclude=None):
+def rank_matches(q, q_notes, top_n=10, cw=DEFAULT_COSINE_WEIGHT, exclude=None):
     """Top-N fragrances for query vector `q`. `exclude` is a boolean mask of rows to leave out;
     `q_notes` is the query's note set, used for the shared-note pills."""
     cos, jac, combined = score_query(q, cw)
@@ -349,7 +353,7 @@ def rank_matches(q, q_notes, top_n=10, cw=0.6, exclude=None):
     return pd.DataFrame(rows)
 
 
-def find_similar(idx, top_n=10, cw=0.6, exclude_brand=True, same_gender=False):
+def find_similar(idx, top_n=10, cw=DEFAULT_COSINE_WEIGHT, exclude_brand=True, same_gender=False):
     exclude = np.zeros(len(df), bool)
     exclude[idx] = True
     if exclude_brand:
@@ -719,7 +723,7 @@ if page == DUPE_FINDER:
         c1, c2 = st.columns(2)
         with c1:
             top_n = st.slider('Number of matches', 5, 20, 8)
-            cw = st.slider('Cosine weight', 0.0, 1.0, 0.6, 0.05,
+            cw = st.slider('Cosine weight', 0.0, 1.0, DEFAULT_COSINE_WEIGHT, 0.05,
                            help='Higher = emphasise note layering (top / heart / base). '
                                 'Lower = emphasise the plain overlap of notes (Jaccard).')
         with c2:
@@ -957,7 +961,7 @@ elif page == FIND_YOUR_SCENT:
         c1, c2 = st.columns(2)
         with c1:
             top_n = st.slider('Number of matches', 5, 20, 8, key='fys_top_n')
-            cw = st.slider('Cosine weight', 0.0, 1.0, 0.6, 0.05, key='fys_cw',
+            cw = st.slider('Cosine weight', 0.0, 1.0, DEFAULT_COSINE_WEIGHT, 0.05, key='fys_cw',
                            help='Higher = emphasise note layering (top / heart / base). '
                                 'Lower = emphasise the plain overlap of notes (Jaccard).')
         with c2:
