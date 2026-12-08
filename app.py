@@ -371,6 +371,10 @@ def find_similar(idx, top_n=10, exclude_brand=True, same_gender=False):
 NOTE_IDX = {n: j for j, n in enumerate(note_arr)}
 LAYER_WEIGHTS = {'Top': 0.5, 'Heart': 0.3, 'Base': 0.2}     # same weights as step3_preprocessing.py
 
+# "Prefer well-known fragrances": only suggest fragrances with at least this many ratings.
+# Rating Count stands in for popularity; it also drops obscure and discontinued ones in practice.
+WELL_KNOWN_MIN_RATINGS = 500
+
 # One-tap note sets for beginners (all names exist in note_vocabulary.csv)
 STARTER_VIBES = {
     'Fresh & Clean': ['bergamot', 'lemon', 'mint', 'sea notes'],
@@ -955,6 +959,11 @@ elif page == FIND_YOUR_SCENT:
             pick = st.selectbox('Fragrance (optional)', [None] + members, key=f'fys_pick_{brand}',
                                 format_func=lambda i: "The brand's overall style" if i is None
                                 else df.at[i, 'Perfume Name'])
+
+    prefer_popular = st.toggle('Prefer well-known fragrances', value=True, key='fys_popular',
+                               help=f'Only suggest fragrances with at least {WELL_KNOWN_MIN_RATINGS} ratings')
+    if prefer_popular:
+        exclude |= (df['Rating Count'] < WELL_KNOWN_MIN_RATINGS).values
 
     with st.expander('Search settings'):
         c1, c2 = st.columns(2)
