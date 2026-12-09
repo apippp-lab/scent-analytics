@@ -33,8 +33,9 @@ st.set_page_config(
 # ─────────────────────────────────────────────
 BG, PANEL, RAISED = '#13100e', '#1b1714', '#231e1a'
 LINE, LINE_SOFT = '#332b25', '#272019'
-INK, MUTED, FAINT = '#f1e8dc', '#a39483', '#6f6357'
+INK, MUTED, FAINT = '#f1e8dc', '#a39483', '#9a8c7c'
 GOLD = '#d9b46c'
+SANS = '-apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Arial, sans-serif'
 
 # One colour per K-Means scent family (8 clusters from step5_clustering.py)
 FAMILY_COLORS = {
@@ -70,140 +71,243 @@ AXES = list(ACCORD_AXES)
 # ─────────────────────────────────────────────
 st.markdown(f"""
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500;1,600&family=Manrope:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500;1,600&family=JetBrains+Mono:wght@400;500&display=swap');
 
+/* Dark liquid glass: frosted translucent panels over a slow warm glow; gold accent, serif display */
 :root {{
   --bg:{BG}; --panel:{PANEL}; --raised:{RAISED}; --line:{LINE}; --line-soft:{LINE_SOFT};
   --ink:{INK}; --muted:{MUTED}; --faint:{FAINT}; --gold:{GOLD};
-  --gold-soft:rgba(217,180,108,.14); --gold-line:rgba(217,180,108,.38);
+  --gold-soft:rgba(217,180,108,.13); --gold-line:rgba(217,180,108,.34);
   --f-display:"Cormorant Garamond",Georgia,serif;
-  --f-body:"Manrope",system-ui,-apple-system,"Segoe UI",sans-serif;
-  --f-mono:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;
+  --f-body:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",system-ui,Roboto,"Helvetica Neue",Arial,sans-serif;
+  --f-mono:"JetBrains Mono",ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+
+  /* Glass: dark enough that gold and white text stay well above WCAG AA */
+  --glass:rgba(32,26,22,.62);
+  --glass-strong:rgba(26,21,18,.74);
+  --glass-hover:rgba(40,33,27,.70);
+  --glass-chip:rgba(255,240,220,.06);
+  --edge:rgba(255,240,220,.08);
+  --edge-hi:inset 0 1px 0 rgba(255,244,230,.09);
+  --shadow:0 18px 40px -18px rgba(0,0,0,.65), 0 2px 8px rgba(0,0,0,.18);
+  --shadow-lift:0 26px 50px -20px rgba(0,0,0,.75), 0 4px 12px rgba(0,0,0,.22);
+  --blur:blur(22px) saturate(150%);
+  --r-lg:20px; --r-md:16px; --r-sm:12px;
+  --ease:cubic-bezier(.2,.7,.2,1);
 }}
 
-/* App shell */
-.stApp {{ background:var(--bg); color:var(--ink); }}
-html, body, .stApp, .stMarkdown, p, label, input, textarea, button {{ font-family:var(--f-body); }}
+/* App shell + ambient background (one fixed layer, so the glass has something to frost) */
+.stApp {{
+  color:var(--ink);
+  background:
+    radial-gradient(1100px 700px at 12% -10%, rgba(217,180,108,.13), transparent 60%),
+    radial-gradient(900px 700px at 100% 35%, rgba(150,72,48,.12), transparent 60%),
+    radial-gradient(800px 600px at 40% 110%, rgba(120,92,60,.12), transparent 60%),
+    var(--bg);
+  background-attachment:fixed;
+}}
+.stApp::before {{
+  content:""; position:fixed; inset:-15%; z-index:0; pointer-events:none;
+  background:
+    radial-gradient(520px 420px at 30% 30%, rgba(217,180,108,.07), transparent 70%),
+    radial-gradient(600px 480px at 75% 70%, rgba(190,110,70,.06), transparent 70%);
+  animation:sa-drift 60s ease-in-out infinite alternate;
+}}
+@keyframes sa-drift {{ from {{ transform:translate3d(-3%,-2%,0) }} to {{ transform:translate3d(3%,2%,0) }} }}
+[data-testid="stAppViewContainer"] {{ position:relative; z-index:1; background:transparent; }}
+[data-testid="stMain"], [data-testid="stBottomBlockContainer"] {{ background:transparent; }}
+
+html, body, .stApp, .stMarkdown, p, label, input, textarea, button {{ font-family:var(--f-body); -webkit-font-smoothing:antialiased; }}
 #MainMenu, footer, [data-testid="stDecoration"] {{ display:none; }}
 header[data-testid="stHeader"] {{ background:transparent; }}
-.block-container {{ padding-top:2.2rem; padding-bottom:4rem; max-width:1240px; }}
+.block-container {{ padding-top:3rem; padding-bottom:5rem; max-width:1240px; }}
 h1, h2, h3, h4 {{ font-family:var(--f-display) !important; color:var(--ink) !important; }}
-hr {{ border-color:var(--line-soft) !important; }}
-code {{ color:var(--gold); background:var(--raised); }}
+hr {{ border-color:var(--edge) !important; }}
+code {{ color:var(--gold); background:var(--glass-chip); }}
 
-/* Sidebar */
-[data-testid="stSidebar"] {{ background:linear-gradient(180deg,#191512,#14110f); border-right:1px solid var(--line-soft); }}
-[data-testid="stSidebar"] [role="radiogroup"] {{ gap:4px; }}
-[data-testid="stSidebar"] [role="radiogroup"] label {{
-  width:100%; padding:10px 12px; margin:0; border-radius:8px; border:1px solid transparent;
-  color:var(--muted); transition:background .15s, color .15s; cursor:pointer;
+/* Sidebar: frosted glass (blurred surface 1 of 3) */
+[data-testid="stSidebar"] {{
+  background:var(--glass-strong);
+  -webkit-backdrop-filter:var(--blur); backdrop-filter:var(--blur);
+  border-right:1px solid var(--edge);
+  box-shadow:var(--edge-hi), 12px 0 40px -24px rgba(0,0,0,.6);
 }}
-[data-testid="stSidebar"] [role="radiogroup"] label:hover {{ background:var(--raised); color:var(--ink); }}
+[data-testid="stSidebar"] > div, [data-testid="stSidebarContent"] {{ background:transparent; }}
+[data-testid="stSidebar"] [role="radiogroup"] {{ gap:6px; }}
+[data-testid="stSidebar"] [role="radiogroup"] label {{
+  width:100%; padding:11px 14px; margin:0; border-radius:var(--r-sm); border:1px solid transparent;
+  color:var(--muted); cursor:pointer;
+  transition:background .2s var(--ease), color .2s var(--ease), border-color .2s var(--ease), transform .2s var(--ease);
+}}
+[data-testid="stSidebar"] [role="radiogroup"] label:hover {{ background:var(--glass-chip); color:var(--ink); }}
 [data-testid="stSidebar"] [role="radiogroup"] label > div:first-child:not(:has([data-testid="stMarkdownContainer"])),
 [data-testid="stSidebar"] [role="radiogroup"] label > div > div:first-child:not([data-testid]) {{ display:none; }}
 [data-testid="stSidebar"] [role="radiogroup"] label:has(input:checked) {{
-  background:var(--gold-soft); border-color:var(--gold-line); color:var(--ink);
+  background:linear-gradient(180deg,rgba(217,180,108,.18),rgba(217,180,108,.08));
+  border-color:var(--gold-line); color:var(--ink); box-shadow:var(--edge-hi);
 }}
-[data-testid="stSidebar"] [role="radiogroup"] label p {{ font-size:14px; font-weight:500; }}
+[data-testid="stSidebar"] [role="radiogroup"] label p {{ font-size:14px; font-weight:450; }}
 
 /* Widgets */
 [data-baseweb="select"] > div, [data-baseweb="input"] > div, .stTextInput input {{
-  background:var(--panel) !important; border-color:var(--line) !important; border-radius:10px !important;
+  background:rgba(255,240,220,.045) !important; border-color:var(--edge) !important; border-radius:var(--r-sm) !important;
+  transition:border-color .2s var(--ease), box-shadow .2s var(--ease);
 }}
 [data-baseweb="select"] > div:focus-within {{ border-color:var(--gold-line) !important; box-shadow:0 0 0 3px var(--gold-soft); }}
-[data-baseweb="tag"] {{ background:var(--gold-soft) !important; border:1px solid var(--gold-line); }}
+[data-baseweb="popover"] ul, [data-baseweb="menu"] {{ background:#211b17 !important; border-radius:var(--r-sm); }}
+[data-baseweb="tag"] {{ background:var(--gold-soft) !important; border:1px solid var(--gold-line); border-radius:999px !important; }}
 [data-baseweb="tag"] span {{ color:var(--gold) !important; }}
 .stButton > button, .stDownloadButton > button {{
-  background:var(--raised); border:1px solid var(--line); color:var(--ink); border-radius:9px;
+  background:var(--glass); border:1px solid var(--edge); color:var(--ink); border-radius:var(--r-sm);
+  box-shadow:var(--edge-hi); font-weight:450;
+  transition:transform .18s var(--ease), border-color .18s var(--ease), color .18s var(--ease), background .18s var(--ease);
 }}
-.stButton > button:hover, .stDownloadButton > button:hover {{ border-color:var(--gold-line); color:var(--gold); }}
-[data-testid="stExpander"] details {{ background:var(--panel); border:1px solid var(--line-soft); border-radius:12px; }}
-[data-testid="stWidgetLabel"] p {{ font-size:11.5px; letter-spacing:.12em; text-transform:uppercase; color:var(--faint); font-weight:600; }}
-[data-testid="stPlotlyChart"] {{ background:var(--panel); border:1px solid var(--line-soft); border-radius:14px; padding:8px; }}
+.stButton > button:hover, .stDownloadButton > button:hover {{
+  border-color:var(--gold-line); color:var(--gold); background:var(--glass-hover); transform:translateY(-1px);
+}}
+
+/* Search settings panel: frosted glass (blurred surface 2 of 3) */
+[data-testid="stExpander"] details {{
+  background:var(--glass); border:1px solid var(--edge); border-radius:var(--r-lg);
+  -webkit-backdrop-filter:var(--blur); backdrop-filter:var(--blur);
+  box-shadow:var(--edge-hi), var(--shadow); overflow:hidden;
+  transition:border-color .2s var(--ease), box-shadow .2s var(--ease);
+}}
+[data-testid="stExpander"] details:hover {{ border-color:rgba(255,240,220,.13); }}
+[data-testid="stExpander"] summary {{ padding:14px 20px; transition:color .2s var(--ease); }}
+[data-testid="stExpander"] summary:hover {{ color:var(--gold); }}
+[data-testid="stExpander"] details[open] > summary ~ * {{ animation:sa-reveal .22s var(--ease); }}
+@keyframes sa-reveal {{ from {{ opacity:0; transform:translateY(-4px) }} to {{ opacity:1; transform:none }} }}
+[data-testid="stWidgetLabel"] p {{ font-size:11px; letter-spacing:.12em; text-transform:uppercase; color:var(--faint); font-weight:550; }}
+
+/* Charts sit in glass (no backdrop blur: keeps thousands of map points smooth) */
+[data-testid="stPlotlyChart"] {{
+  background:var(--glass); border:1px solid var(--edge); border-radius:var(--r-lg); padding:10px;
+  box-shadow:var(--edge-hi), var(--shadow);
+}}
 
 /* ── Custom components ── */
-.sa-brand {{ display:flex; align-items:center; gap:10px; padding:4px 0 2px; }}
-.sa-brand h1 {{ margin:0 !important; padding:0 !important; font-size:25px !important; font-weight:600; color:var(--gold) !important; line-height:1; }}
-.sa-brand-sub {{ margin:6px 0 18px; font-size:10.5px; letter-spacing:.18em; text-transform:uppercase; color:var(--faint); }}
-.sa-foot {{ font-size:12px; color:var(--faint); line-height:1.6; border-top:1px solid var(--line-soft); padding-top:14px; margin-top:8px; }}
-.sa-foot b {{ color:var(--muted); font-weight:600; }}
+.sa-brand {{ display:flex; align-items:center; gap:10px; padding:6px 0 2px; }}
+.sa-brand h1 {{ margin:0 !important; padding:0 !important; font-size:26px !important; font-weight:500; color:var(--gold) !important; line-height:1; }}
+.sa-brand-sub {{ margin:8px 0 24px; font-size:10.5px; letter-spacing:.2em; text-transform:uppercase; color:var(--faint); }}
+.sa-foot {{ font-size:12px; color:var(--faint); line-height:1.7; padding-top:22px; margin-top:14px; }}
+.sa-foot b {{ color:var(--muted); font-weight:500; }}
 
-.sa-head {{ display:flex; flex-direction:column; gap:6px; margin-bottom:22px; }}
-.sa-eyebrow {{ font-size:11px; letter-spacing:.18em; text-transform:uppercase; color:var(--gold); font-weight:700; }}
-.sa-title {{ margin:0; font-family:var(--f-display); font-weight:600; font-size:clamp(32px,4vw,46px); line-height:1.05; color:var(--ink); }}
-.sa-sub {{ margin:0; color:var(--muted); max-width:66ch; font-size:14.5px; }}
-.sa-label {{ font-size:11px; letter-spacing:.14em; text-transform:uppercase; color:var(--faint); font-weight:700; }}
-.sa-section {{ display:flex; justify-content:space-between; align-items:baseline; gap:12px; flex-wrap:wrap; margin:6px 0 12px; }}
-.sa-section h3 {{ margin:0; font-family:var(--f-body) !important; font-size:12px; letter-spacing:.14em; text-transform:uppercase; color:var(--muted) !important; font-weight:700; }}
+.sa-head {{ display:flex; flex-direction:column; gap:10px; margin-bottom:30px; }}
+.sa-eyebrow {{ font-size:11px; letter-spacing:.2em; text-transform:uppercase; color:var(--gold); font-weight:600; }}
+.sa-title {{ margin:0; font-family:var(--f-display); font-weight:500; font-size:clamp(34px,4.2vw,50px); line-height:1.04; color:var(--ink); letter-spacing:-.005em; }}
+.sa-sub {{ margin:0; color:var(--muted); max-width:64ch; font-size:15px; line-height:1.6; font-weight:400; }}
+.sa-label {{ font-size:11px; letter-spacing:.14em; text-transform:uppercase; color:var(--faint); font-weight:600; }}
+.sa-section {{ display:flex; justify-content:space-between; align-items:baseline; gap:12px; flex-wrap:wrap; margin:10px 0 16px; }}
+.sa-section h3 {{ margin:0; font-family:var(--f-body) !important; font-size:11.5px; letter-spacing:.16em; text-transform:uppercase; color:var(--muted) !important; font-weight:600; }}
 .sa-section span {{ font-size:12px; color:var(--faint); }}
 
-.sa-card {{ background:var(--panel); border:1px solid var(--line-soft); border-radius:14px; padding:24px; }}
+/* Selection / summary card: frosted glass (blurred surface 3 of 3) */
+.sa-card {{
+  background:var(--glass); border:1px solid var(--edge); border-radius:var(--r-lg); padding:28px;
+  -webkit-backdrop-filter:var(--blur); backdrop-filter:var(--blur);
+  box-shadow:var(--edge-hi), var(--shadow);
+}}
 .sa-chips {{ display:flex; flex-wrap:wrap; gap:6px; }}
-.sa-chip {{ display:inline-flex; align-items:center; padding:3px 10px; border-radius:999px; font-size:12px; border:1px solid var(--line); background:var(--raised); color:var(--ink); white-space:nowrap; }}
+.sa-chip {{ display:inline-flex; align-items:center; padding:4px 11px; border-radius:999px; font-size:12px; border:1px solid var(--edge); background:var(--glass-chip); color:var(--ink); white-space:nowrap; }}
 .sa-chip.shared {{ border-color:var(--gold-line); background:var(--gold-soft); color:var(--gold); }}
 .sa-chip.dim {{ color:var(--faint); }}
-.sa-tag {{ display:inline-flex; align-items:center; gap:5px; padding:2px 8px; border-radius:5px; font-family:var(--f-mono); font-size:11px; border:1px solid var(--line); color:var(--muted); white-space:nowrap; }}
-.sa-tag.gold {{ color:var(--gold); border-color:var(--gold-line); }}
+.sa-tag {{ display:inline-flex; align-items:center; gap:5px; padding:3px 9px; border-radius:8px; font-family:var(--f-mono); font-size:11px; border:1px solid var(--edge); background:var(--glass-chip); color:var(--muted); white-space:nowrap; }}
+.sa-tag.gold {{ color:var(--gold); border-color:var(--gold-line); background:var(--gold-soft); }}
 .sa-fam {{ display:inline-flex; align-items:center; gap:7px; font-size:12.5px; color:var(--muted); white-space:nowrap; }}
-.sa-dot {{ width:8px; height:8px; border-radius:50%; flex:none; display:inline-block; }}
+.sa-dot {{ width:8px; height:8px; border-radius:50%; flex:none; display:inline-block; box-shadow:0 0 0 3px rgba(255,255,255,.04); }}
 
-/* Selection card */
-.sa-sel {{ display:flex; flex-direction:column; gap:20px; }}
+.sa-sel {{ display:flex; flex-direction:column; gap:24px; }}
 .sa-sel-head {{ display:flex; justify-content:space-between; gap:16px; align-items:flex-start; }}
-.sa-sel-brand {{ font-size:12px; letter-spacing:.16em; text-transform:uppercase; color:var(--muted); font-weight:600; }}
-.sa-sel-name {{ margin:6px 0 0; font-family:var(--f-display); font-style:italic; font-weight:600; font-size:clamp(32px,3.6vw,42px); line-height:1.02; color:var(--ink); }}
-.sa-meta {{ display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-top:12px; }}
-.sa-tier {{ display:grid; grid-template-columns:76px minmax(0,1fr); gap:14px; align-items:start; padding:12px 0; border-top:1px solid var(--line-soft); }}
-.sa-tier:first-child {{ border-top:0; padding-top:0; }}
-.sa-tier b {{ display:block; font-size:12px; color:var(--ink); }}
+.sa-sel-brand {{ font-size:11.5px; letter-spacing:.18em; text-transform:uppercase; color:var(--muted); font-weight:500; }}
+.sa-sel-name {{ margin:8px 0 0; font-family:var(--f-display); font-style:italic; font-weight:500; font-size:clamp(34px,3.8vw,44px); line-height:1.02; color:var(--ink); }}
+.sa-meta {{ display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-top:14px; }}
+.sa-tier {{ display:grid; grid-template-columns:76px minmax(0,1fr); gap:14px; align-items:start; padding:10px 0; }}
+.sa-tier:first-child {{ padding-top:0; }}
+.sa-tier b {{ display:block; font-size:12px; color:var(--ink); font-weight:600; }}
 .sa-tier small {{ font-size:11px; color:var(--faint); }}
 
-/* Match cards */
-.sa-match {{ display:grid; grid-template-columns:64px minmax(0,1fr); gap:18px; padding:18px 20px; background:var(--panel); border:1px solid var(--line-soft); border-radius:14px; margin-bottom:12px; }}
-.sa-match.top {{ border-color:var(--gold-line); background:linear-gradient(135deg,rgba(217,180,108,.09),transparent 60%),var(--panel); }}
+/* Match cards: same glass look, no blur (many per page), gentle hover lift */
+.sa-match {{
+  display:grid; grid-template-columns:64px minmax(0,1fr); gap:20px; padding:22px 24px; margin-bottom:14px;
+  background:var(--glass); border:1px solid var(--edge); border-radius:var(--r-lg);
+  box-shadow:var(--edge-hi), var(--shadow);
+  transition:transform .22s var(--ease), box-shadow .22s var(--ease), border-color .22s var(--ease), background .22s var(--ease);
+}}
+.sa-match:hover {{ transform:translateY(-2px); box-shadow:var(--edge-hi), var(--shadow-lift); border-color:rgba(255,240,220,.14); background:var(--glass-hover); }}
+.sa-match.top {{ border-color:var(--gold-line); background:linear-gradient(135deg,rgba(217,180,108,.12),transparent 55%),var(--glass); }}
 .sa-ring {{ position:relative; width:64px; height:64px; }}
 .sa-ring svg {{ display:block; transform:rotate(-90deg); }}
-.sa-ring span {{ position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-family:var(--f-mono); font-size:15px; font-weight:600; color:var(--ink); }}
+.sa-ring span {{ position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-family:var(--f-mono); font-size:15px; font-weight:500; color:var(--ink); }}
 .sa-ring small {{ font-size:9px; color:var(--faint); margin-left:1px; }}
-.sa-m-body {{ min-width:0; display:flex; flex-direction:column; gap:8px; }}
+.sa-m-body {{ min-width:0; display:flex; flex-direction:column; gap:9px; }}
 .sa-m-top {{ display:flex; justify-content:space-between; gap:12px; align-items:flex-start; flex-wrap:wrap; }}
-.sa-m-name {{ font-family:var(--f-display); font-weight:600; font-size:23px; line-height:1.05; color:var(--ink); }}
-.sa-m-brand {{ font-size:12.5px; color:var(--muted); }}
+.sa-m-name {{ font-family:var(--f-display); font-weight:500; font-size:24px; line-height:1.05; color:var(--ink); }}
+.sa-m-brand {{ font-size:12.5px; color:var(--muted); margin-top:2px; }}
 .sa-m-why {{ font-size:12px; color:var(--faint); display:flex; flex-wrap:wrap; gap:6px 14px; align-items:center; }}
-.sa-m-why b {{ color:var(--muted); font-weight:600; }}
+.sa-m-why b {{ color:var(--muted); font-weight:500; }}
 .sa-rank {{ font-family:var(--f-mono); font-size:11px; color:var(--faint); }}
 
 /* Journey */
-.sa-bridge {{ display:flex; flex-wrap:wrap; gap:12px 18px; align-items:center; padding:16px 20px; border:1px solid var(--gold-line); background:linear-gradient(90deg,var(--gold-soft),transparent); border-radius:12px; margin:4px 0 22px; }}
-.sa-bridge-text {{ display:flex; flex-direction:column; gap:2px; flex:1 1 240px; }}
-.sa-bridge-text b {{ color:var(--gold); font-size:13px; }}
+.sa-bridge {{
+  display:flex; flex-wrap:wrap; gap:12px 18px; align-items:center; padding:18px 22px; margin:6px 0 28px;
+  border:1px solid var(--gold-line); border-radius:var(--r-lg);
+  background:linear-gradient(90deg,rgba(217,180,108,.14),rgba(32,26,22,.55) 70%);
+  box-shadow:var(--edge-hi), var(--shadow);
+}}
+.sa-bridge-text {{ display:flex; flex-direction:column; gap:3px; flex:1 1 240px; }}
+.sa-bridge-text b {{ color:var(--gold); font-size:13px; font-weight:600; }}
 .sa-bridge-text span {{ font-size:12.5px; color:var(--muted); }}
-.sa-path-scroll {{ overflow-x:auto; padding-bottom:8px; margin-bottom:18px; }}
-.sa-path {{ display:grid; grid-auto-flow:column; grid-auto-columns:minmax(196px,1fr); }}
+.sa-path-scroll {{ overflow-x:auto; padding:4px 2px 14px; margin-bottom:22px; }}
+.sa-path {{ display:grid; grid-auto-flow:column; grid-auto-columns:minmax(200px,1fr); }}
 .sa-step {{ display:flex; flex-direction:column; min-width:0; }}
 .sa-node {{ position:relative; display:flex; align-items:center; justify-content:center; height:44px; }}
-.sa-node::before {{ content:""; position:absolute; left:0; right:0; top:50%; height:2px; background:linear-gradient(90deg,var(--from),var(--to)); }}
+.sa-node::before {{ content:""; position:absolute; left:0; right:0; top:50%; height:2px; border-radius:2px; opacity:.85; background:linear-gradient(90deg,var(--from),var(--to)); }}
 .sa-step:first-child .sa-node::before {{ left:50%; }}
 .sa-step:last-child .sa-node::before {{ right:50%; }}
-.sa-node span {{ position:relative; z-index:1; width:30px; height:30px; border-radius:50%; display:grid; place-items:center; font-family:var(--f-mono); font-size:12px; font-weight:600; background:var(--bg); border:2px solid var(--c); color:var(--ink); }}
-.sa-hop {{ position:absolute; right:-20px; top:2px; z-index:2; font-family:var(--f-mono); font-size:10px; color:var(--faint); background:var(--bg); padding:0 4px; }}
-.sa-step-card {{ margin:10px 6px 0; padding:16px; display:flex; flex-direction:column; gap:12px; flex:1; background:var(--panel); border:1px solid var(--line-soft); border-radius:12px; }}
-.sa-step-card.ends {{ border-color:var(--c); }}
-.sa-step-kind {{ font-size:10.5px; letter-spacing:.14em; text-transform:uppercase; color:var(--faint); font-weight:700; }}
-.sa-step-name {{ font-family:var(--f-display); font-weight:600; font-size:21px; line-height:1.05; color:var(--ink); }}
-.sa-step-brand {{ font-size:12px; color:var(--muted); margin-top:2px; }}
+.sa-node span {{ position:relative; z-index:1; width:30px; height:30px; border-radius:50%; display:grid; place-items:center; font-family:var(--f-mono); font-size:12px; font-weight:500; background:var(--bg); border:2px solid var(--c); color:var(--ink); box-shadow:0 0 0 4px rgba(19,16,14,.6); }}
+.sa-hop {{ position:absolute; right:-20px; top:2px; z-index:2; font-family:var(--f-mono); font-size:10px; color:var(--faint); background:var(--bg); padding:1px 6px; border-radius:999px; }}
+.sa-step-card {{
+  margin:12px 7px 0; padding:18px; display:flex; flex-direction:column; gap:12px; flex:1;
+  background:var(--glass); border:1px solid var(--edge); border-radius:var(--r-md);
+  box-shadow:var(--edge-hi), var(--shadow);
+  transition:transform .22s var(--ease), box-shadow .22s var(--ease);
+}}
+.sa-step-card:hover {{ transform:translateY(-2px); box-shadow:var(--edge-hi), var(--shadow-lift); }}
+.sa-step-card.ends {{ border-color:color-mix(in srgb, var(--c) 55%, transparent); }}
+.sa-step-kind {{ font-size:10.5px; letter-spacing:.16em; text-transform:uppercase; color:var(--faint); font-weight:600; }}
+.sa-step-name {{ font-family:var(--f-display); font-weight:500; font-size:22px; line-height:1.05; color:var(--ink); }}
+.sa-step-brand {{ font-size:12px; color:var(--muted); margin-top:3px; }}
 
 /* Map / families */
-.sa-fam-grid {{ display:grid; grid-template-columns:repeat(auto-fill,minmax(250px,1fr)); gap:12px; }}
-.sa-fam-card {{ background:var(--panel); border:1px solid var(--line-soft); border-radius:12px; padding:16px; display:flex; flex-direction:column; gap:10px; }}
+.sa-fam-grid {{ display:grid; grid-template-columns:repeat(auto-fill,minmax(250px,1fr)); gap:14px; }}
+.sa-fam-card {{
+  background:var(--glass); border:1px solid var(--edge); border-radius:var(--r-md); padding:18px;
+  display:flex; flex-direction:column; gap:11px; box-shadow:var(--edge-hi), var(--shadow);
+  transition:transform .22s var(--ease), box-shadow .22s var(--ease);
+}}
+.sa-fam-card:hover {{ transform:translateY(-2px); box-shadow:var(--edge-hi), var(--shadow-lift); }}
 .sa-fam-card .top {{ display:flex; justify-content:space-between; align-items:baseline; gap:8px; }}
-.sa-fam-card b {{ font-size:14px; color:var(--ink); display:flex; align-items:center; gap:8px; }}
+.sa-fam-card b {{ font-size:14px; color:var(--ink); display:flex; align-items:center; gap:8px; font-weight:600; }}
 .sa-fam-card .n {{ font-family:var(--f-mono); font-size:12px; color:var(--muted); }}
-.sa-share {{ height:4px; border-radius:2px; background:var(--line-soft); overflow:hidden; }}
+.sa-share {{ height:4px; border-radius:2px; background:rgba(255,240,220,.06); overflow:hidden; }}
 .sa-share i {{ display:block; height:100%; border-radius:2px; }}
 .sa-fam-card .eg {{ font-size:12px; color:var(--faint); }}
 .sa-fam-card .eg em {{ color:var(--muted); font-style:normal; }}
-.sa-stats {{ display:flex; justify-content:space-between; font-family:var(--f-mono); font-size:12px; color:var(--faint); border-top:1px solid var(--line-soft); padding-top:12px; margin-top:4px; }}
+.sa-stats {{ display:flex; justify-content:space-between; font-family:var(--f-mono); font-size:12px; color:var(--faint); padding-top:14px; margin-top:6px; }}
+
+/* Fallbacks: no backdrop-filter support, or the viewer asked for less transparency / motion */
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))) {{
+  [data-testid="stSidebar"], [data-testid="stExpander"] details, .sa-card {{ background:#1d1815; }}
+}}
+@media (prefers-reduced-transparency: reduce) {{
+  :root {{ --glass:#1f1a16; --glass-strong:#1a1613; --glass-hover:#252019; }}
+  [data-testid="stSidebar"], [data-testid="stExpander"] details, .sa-card {{ -webkit-backdrop-filter:none; backdrop-filter:none; }}
+}}
+@media (prefers-reduced-motion: reduce) {{
+  .stApp::before {{ animation:none; }}
+  *, *::before, *::after {{ transition:none !important; animation:none !important; }}
+}}
 </style>
 """, unsafe_allow_html=True)
 
@@ -499,7 +603,7 @@ def radar_svg(vals, color, size=132, ghost=None):
         lx, ly = pt(12.8, i)
         g += f'<line x1="{c}" y1="{c}" x2="{x:.1f}" y2="{y:.1f}" stroke="#2a231e"/>'
         g += (f'<text x="{lx:.1f}" y="{ly:.1f}" fill="#8b7d6f" font-size="9" text-anchor="middle" '
-              f'dominant-baseline="middle" font-family="Manrope,sans-serif">{AXES[i]}</text>')
+              f'dominant-baseline="middle" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif">{AXES[i]}</text>')
     if ghost is not None:
         g += f'<polygon points="{poly(ghost)}" fill="none" stroke="{MUTED}" stroke-dasharray="3 3" stroke-width="1"/>'
     g += (f'<polygon points="{poly(vals)}" fill="{color}" fill-opacity=".28" stroke="{color}" '
@@ -627,16 +731,16 @@ def match_card(r, n_query_notes, top=False):
 # ─────────────────────────────────────────────
 def base_layout(fig, height=560):
     fig.update_layout(
-        plot_bgcolor=PANEL, paper_bgcolor=PANEL,
-        font=dict(color=MUTED, family='Manrope, sans-serif', size=12),
+        plot_bgcolor='rgba(0,0,0,0)', paper_bgcolor='rgba(0,0,0,0)',    # the glass panel shows through
+        font=dict(color=MUTED, family=SANS, size=12),
         legend=dict(orientation='h', yanchor='bottom', y=1.0, xanchor='left', x=0,
                     bgcolor='rgba(0,0,0,0)', font=dict(size=11, color=INK), itemsizing='constant'),
-        xaxis=dict(showgrid=True, gridcolor='#241e19', zeroline=False, showticklabels=False, title=None),
-        yaxis=dict(showgrid=True, gridcolor='#241e19', zeroline=False, showticklabels=False, title=None),
+        xaxis=dict(showgrid=True, gridcolor='rgba(255,240,220,.05)', zeroline=False, showticklabels=False, title=None),
+        yaxis=dict(showgrid=True, gridcolor='rgba(255,240,220,.05)', zeroline=False, showticklabels=False, title=None),
         margin=dict(l=8, r=8, t=36, b=8),
         height=height,
         hovermode='closest',
-        hoverlabel=dict(bgcolor=RAISED, bordercolor=LINE, font=dict(color=INK, family='Manrope, sans-serif')),
+        hoverlabel=dict(bgcolor=RAISED, bordercolor=LINE, font=dict(color=INK, family=SANS)),
     )
     return fig
 
