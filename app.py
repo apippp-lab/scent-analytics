@@ -271,6 +271,8 @@ code {{ color:var(--gold); background:var(--glass-chip); }}
 .sa-rank {{ font-family:var(--f-mono); font-size:11px; color:var(--faint); }}
 
 /* "Why this match?" inside result cards only */
+.sa-match .sa-why-text {{ display:flex; flex-direction:column; gap:5px; margin-top:6px; padding-top:12px; border-top:1px solid var(--edge); }}
+.sa-match .sa-why-text p {{ margin:0; font-size:13px; line-height:1.55; color:var(--muted); max-width:62ch; }}
 .sa-match .sa-why {{ margin-top:4px; }}
 .sa-match .sa-why summary {{
   display:inline-flex; align-items:center; gap:7px; cursor:pointer; list-style:none; user-select:none;
@@ -761,21 +763,74 @@ def query_card(eyebrow, title, meta, radar_vals, tiers, footer_label, footer_ite
     </div>""")
 
 
-def why_this_match(q_notes, i):
-    """Collapsed 'Why this match?' section: set logic on the two note lists (no effect on scoring)."""
+# Plain-language explanation for result cards: a fixed template over existing data, so it is
+# deterministic, offline and reproducible (no model or network call).
+ACCORD_WORDS = {
+    'citrus': 'citrusy', 'amber': 'ambery', 'rose': 'rosy', 'leather': 'leathery', 'smoky': 'smoky',
+    'warm spicy': 'warm-spicy', 'fresh spicy': 'fresh-spicy', 'soft spicy': 'softly spicy',
+    'white floral': 'white-floral', 'yellow floral': 'yellow-floral', 'musky': 'musky',
+    'aquatic': 'aquatic', 'marine': 'marine', 'ozonic': 'airy', 'lactonic': 'milky', 'nutty': 'nutty',
+    'herbal': 'herbal', 'mossy': 'mossy', 'earthy': 'earthy', 'balsamic': 'balsamic', 'salty': 'salty',
+    'tropical': 'tropical', 'animalic': 'animalic', 'aldehydic': 'aldehydic', 'gourmand': 'gourmand',
+}
+# Wording per query type: (how the sentence names the query, breakdown label)
+WHY_CONTEXT = {
+    'pick':  ('your pick', 'Only in your pick'),
+    'notes': ('your notes', 'Only in your notes'),
+    'brand': ("the brand's signature notes", 'Only in the brand profile'),
+}
+
+
+def _a(word):
+    return ('an ' if word[0] in 'aeiou' else 'a ') + word
+
+
+def _join(items):
+    return items[0] if len(items) == 1 else ', '.join(items[:-1]) + ' and ' + items[-1]
+
+
+def match_sentence(i, shared, n_query, kind):
+    """One or two sentences: the match's character from its ranked Main Accords, then the shared notes."""
+    accords = [ACCORD_WORDS.get(a, a) for a in df.at[i, 'Accords'][:3]]
+    if len(accords) >= 3:
+        character = f'Built from its main accords, it is {_a(accords[0])}, {accords[1]} scent with {_a(accords[2])} side.'
+    elif accords:
+        character = f'Built from its main accords, it is {_a(" and ".join(accords))} scent.'
+    else:
+        character = ''
+    names = [n.title() for n in shared]
+    listed = _join(names[:4] + ([f'{len(names) - 4} more'] if len(names) > 4 else [])) if names else ''
+    if not shared:
+        reason = f'It shares no exact notes with {WHY_CONTEXT[kind][0]}; its overall note profile is what scores as similar.'
+    elif kind == 'notes':
+        reason = (f'It contains all {n_query} of your notes: {listed}.' if len(shared) == n_query
+                  else f'It contains {len(shared)} of your {n_query} notes: {listed}.')
+    elif kind == 'brand':
+        reason = f"It shares {len(shared)} of the brand's {n_query} signature notes: {listed}."
+    else:
+        reason = f'It is close to your pick because they share {len(shared)} notes: {listed}.' if len(shared) > 1 \
+            else f'It is close to your pick through one shared note: {listed}.'
+    return f'{character} {reason}'.strip()
+
+
+def why_this_match(q_notes, i, kind='pick'):
+    """'Why this match?': a plain-language sentence, then a collapsed note breakdown (set logic only)."""
     theirs = notes_of(i)
-    groups = [('Shared notes', 'shared', sorted(q_notes & theirs)),
-              ('Only in your pick', 'only', sorted(q_notes - theirs)),
+    shared = sorted(q_notes & theirs)
+    groups = [('Shared notes', 'shared', shared),
+              (WHY_CONTEXT[kind][1], 'only', sorted(q_notes - theirs)),
               ('Only in this match', 'only theirs', sorted(theirs - q_notes))]
     rows = ''.join(
         f'<div class="sa-why-row"><span class="sa-why-label">{label} <em>{len(notes)}</em></span>'
         + (chips([n.title() for n in notes], cls) if notes else '<span class="sa-chip dim">None</span>')
         + '</div>'
         for label, cls, notes in groups)
-    return f'<details class="sa-why"><summary>Why this match?</summary><div class="sa-why-body">{rows}</div></details>'
+    return (f'<div class="sa-why-text"><span class="sa-why-label">Why this match?</span>'
+            f'<p>{esc(match_sentence(i, shared, len(q_notes), kind))}</p></div>'
+            f'<details class="sa-why"><summary>Note breakdown</summary><div class="sa-why-body">{rows}</div></details>')
 
 
-def match_card(r, n_query_notes, top=False, q_notes=None):
+def match_card(r, n_query_notes, top=False, q_notes=None, kind='pick'):
     pct = int(round(r['Combined'] * 100))
     shared = [n.title() for n in r['Shared Notes'].split(', ')] if r['Shared Count'] else []
     shared_html = chips(shared, 'shared') if shared else '<span class="sa-chip dim">Similar profile, no exact notes shared</span>'
@@ -796,7 +851,7 @@ def match_card(r, n_query_notes, top=False, q_notes=None):
           {fam_tag(r['Scent Family'])}
         </div>
         {shared_html}
-        {why_this_match(q_notes, r['idx']) if q_notes is not None else ''}
+        {why_this_match(q_notes, r['idx'], kind) if q_notes is not None else ''}
       </div>
     </div>""")
 
@@ -1218,6 +1273,7 @@ elif page == FIND_YOUR_SCENT:
         csv_name = f"find_your_scent_{df.at[pick, 'Perfume Name'][:30]}.csv"
 
     results = rank_matches(q, q_notes, top_n=top_n, exclude=exclude)
+    why_kind = 'notes' if mode == 'Pick notes I like' else ('brand' if pick is None else 'pick')
     if avoid:
         # Never show an excluded fragrance, even when fewer than top_n remain
         results = results[results['Combined'] >= 0].reset_index(drop=True)
@@ -1239,7 +1295,7 @@ elif page == FIND_YOUR_SCENT:
         render(f'<div class="sa-section"><h3>Top {len(results)} matches</h3>'
                f'<span>Ranked by combined score</span></div>')
         for k, row in results.iterrows():
-            match_card(row, len(q_notes), top=(k == 0), q_notes=q_notes)
+            match_card(row, len(q_notes), top=(k == 0), q_notes=q_notes, kind=why_kind)
 
     render('<div class="sa-section" style="margin-top:18px"><h3>Where they sit on the scent map</h3>'
            '<span>Your matches, over a 5,000-fragrance sample</span></div>')
