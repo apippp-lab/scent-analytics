@@ -268,6 +268,34 @@ code {{ color:var(--gold); background:var(--glass-chip); }}
 .sa-m-why b {{ color:var(--muted); font-weight:500; }}
 .sa-rank {{ font-family:var(--f-mono); font-size:11px; color:var(--faint); }}
 
+/* "Why this match?" inside result cards only */
+.sa-match .sa-why {{ margin-top:4px; }}
+.sa-match .sa-why summary {{
+  display:inline-flex; align-items:center; gap:7px; cursor:pointer; list-style:none; user-select:none;
+  font-size:12px; font-weight:500; color:var(--muted); padding:5px 12px 5px 10px; border-radius:999px;
+  border:1px solid var(--edge); background:var(--glass-chip);
+  transition:color .18s var(--ease), border-color .18s var(--ease), background .18s var(--ease);
+}}
+.sa-match .sa-why summary::-webkit-details-marker {{ display:none; }}
+.sa-match .sa-why summary::before {{
+  content:""; width:6px; height:6px; border-right:1.5px solid currentColor; border-bottom:1.5px solid currentColor;
+  transform:rotate(-45deg); transition:transform .2s var(--ease); margin-right:1px;
+}}
+.sa-match .sa-why summary:hover {{ color:var(--gold); border-color:var(--gold-line); }}
+.sa-match .sa-why summary:focus-visible {{ outline:2px solid var(--gold); outline-offset:2px; }}
+.sa-match .sa-why[open] summary {{ color:var(--gold); border-color:var(--gold-line); background:var(--gold-soft); }}
+.sa-match .sa-why[open] summary::before {{ transform:rotate(45deg) translate(-1px,-1px); }}
+.sa-match .sa-why-body {{
+  display:flex; flex-direction:column; gap:12px; margin-top:12px; padding:14px 16px;
+  border-radius:var(--r-md); background:rgba(255,240,220,.03); border:1px solid var(--edge);
+  animation:sa-reveal .2s var(--ease);
+}}
+.sa-match .sa-why-row {{ display:flex; flex-direction:column; align-items:flex-start; gap:7px; }}
+.sa-match .sa-why-label {{ font-size:10.5px; letter-spacing:.14em; text-transform:uppercase; color:var(--faint); font-weight:600; }}
+.sa-match .sa-why-label em {{ font-style:normal; font-family:var(--f-mono); letter-spacing:0; color:var(--muted); margin-left:4px; }}
+.sa-match .sa-chip.only {{ background:transparent; color:var(--muted); border-color:rgba(255,240,220,.12); }}
+.sa-match .sa-chip.only.theirs {{ border-style:dashed; }}
+
 /* Journey */
 .sa-bridge {{
   display:flex; flex-wrap:wrap; gap:12px 18px; align-items:center; padding:18px 22px; margin:6px 0 28px;
@@ -724,7 +752,21 @@ def query_card(eyebrow, title, meta, radar_vals, tiers, footer_label, footer_ite
     </div>""")
 
 
-def match_card(r, n_query_notes, top=False):
+def why_this_match(q_notes, i):
+    """Collapsed 'Why this match?' section: set logic on the two note lists (no effect on scoring)."""
+    theirs = notes_of(i)
+    groups = [('Shared notes', 'shared', sorted(q_notes & theirs)),
+              ('Only in your pick', 'only', sorted(q_notes - theirs)),
+              ('Only in this match', 'only theirs', sorted(theirs - q_notes))]
+    rows = ''.join(
+        f'<div class="sa-why-row"><span class="sa-why-label">{label} <em>{len(notes)}</em></span>'
+        + (chips([n.title() for n in notes], cls) if notes else '<span class="sa-chip dim">None</span>')
+        + '</div>'
+        for label, cls, notes in groups)
+    return f'<details class="sa-why"><summary>Why this match?</summary><div class="sa-why-body">{rows}</div></details>'
+
+
+def match_card(r, n_query_notes, top=False, q_notes=None):
     pct = int(round(r['Combined'] * 100))
     shared = [n.title() for n in r['Shared Notes'].split(', ')] if r['Shared Count'] else []
     shared_html = chips(shared, 'shared') if shared else '<span class="sa-chip dim">Similar profile, no exact notes shared</span>'
@@ -745,6 +787,7 @@ def match_card(r, n_query_notes, top=False):
           {fam_tag(r['Scent Family'])}
         </div>
         {shared_html}
+        {why_this_match(q_notes, r['idx']) if q_notes is not None else ''}
       </div>
     </div>""")
 
@@ -872,7 +915,7 @@ if page == DUPE_FINDER:
         render(f'<div class="sa-section"><h3>Top {len(results)} closest matches</h3>'
                f'<span>Ranked by combined score</span></div>')
         for k, row in results.iterrows():
-            match_card(row, n_q, top=(k == 0))
+            match_card(row, n_q, top=(k == 0), q_notes=notes_of(query))
 
     render('<div class="sa-section" style="margin-top:18px"><h3>Where they sit on the scent map</h3>'
            '<span>Your selection and its matches, over a 5,000-fragrance sample</span></div>')
@@ -1164,7 +1207,7 @@ elif page == FIND_YOUR_SCENT:
         render(f'<div class="sa-section"><h3>Top {len(results)} matches</h3>'
                f'<span>Ranked by combined score</span></div>')
         for k, row in results.iterrows():
-            match_card(row, len(q_notes), top=(k == 0))
+            match_card(row, len(q_notes), top=(k == 0), q_notes=q_notes)
 
     render('<div class="sa-section" style="margin-top:18px"><h3>Where they sit on the scent map</h3>'
            '<span>Your matches, over a 5,000-fragrance sample</span></div>')
