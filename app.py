@@ -9,7 +9,9 @@ Features:
 """
 
 import html
+import inspect
 import math
+import re
 
 import streamlit as st
 import numpy as np
@@ -541,6 +543,13 @@ STARTER_VIBES = {
 
 # Notes ordered by how many fragrances use them, so common notes come first while typing
 NOTE_OPTIONS = note_arr[np.argsort(-np.asarray(X_bin.sum(axis=0)).ravel(), kind='stable')].tolist()
+
+
+def related_notes(note):
+    """The note plus every vocabulary note containing it as a whole word, so avoiding
+    'oud' also avoids 'agarwood (oud)', 'cambodian oud' and the other oud variants."""
+    pattern = re.compile(rf'\b{re.escape(note)}\b')
+    return [n for n in note_arr if pattern.search(n)]
 
 
 def notes_query(layers):
@@ -1129,6 +1138,22 @@ elif page == FIND_YOUR_SCENT:
                                 format_func=lambda i: "The brand's overall style" if i is None
                                 else df.at[i, 'Perfume Name'])
 
+    # No "Select N matches" bulk option here: with fuzzy search, Enter on it would avoid
+    # dozens of unrelated notes ('oud' also matches Cloudberry, Chocolate Fudge…).
+    # Older Streamlit versions have no select_all option and never show that row.
+    no_bulk = {'select_all': False} if 'select_all' in inspect.signature(st.multiselect).parameters else {}
+    avoid = st.multiselect('Notes to avoid (optional)', NOTE_OPTIONS, key='fys_avoid',
+                           format_func=str.title, placeholder='Type a note you dislike, e.g. oud',
+                           help='Fragrances that contain any of these notes are left out of the results',
+                           **no_bulk)
+    if avoid:
+        avoided = sorted({n for note in avoid for n in related_notes(note)})
+        variants = [n.title() for n in avoided if n not in avoid]
+        if variants:
+            shown = ', '.join(variants[:8]) + (f' and {len(variants) - 8} more' if len(variants) > 8 else '')
+            st.caption(f'Also avoiding {len(variants)} related note{"s" if len(variants) > 1 else ""}: {shown}')
+        exclude |= np.asarray(X_bin[:, [NOTE_IDX[n] for n in avoided]].sum(axis=1)).ravel() > 0
+
     prefer_popular = st.toggle('Prefer well-known fragrances', value=True, key='fys_popular',
                                help=f'Only suggest fragrances with at least {WELL_KNOWN_MIN_RATINGS} ratings')
     if prefer_popular:
@@ -1193,6 +1218,13 @@ elif page == FIND_YOUR_SCENT:
         csv_name = f"find_your_scent_{df.at[pick, 'Perfume Name'][:30]}.csv"
 
     results = rank_matches(q, q_notes, top_n=top_n, exclude=exclude)
+    if avoid:
+        # Never show an excluded fragrance, even when fewer than top_n remain
+        results = results[results['Combined'] >= 0].reset_index(drop=True)
+        if len(results) < top_n:
+            render('<p class="sa-sub" style="color:var(--gold)">Very few matches — try removing a note to avoid.</p>')
+        if results.empty:
+            st.stop()
 
     left, right = st.columns([5, 6], gap='large')
     with left:
