@@ -154,7 +154,27 @@ code {{ color:var(--gold); background:var(--glass-chip); }}
   transition:border-color .2s var(--ease), box-shadow .2s var(--ease);
 }}
 [data-baseweb="select"] > div:focus-within {{ border-color:var(--gold-line) !important; box-shadow:0 0 0 3px var(--gold-soft); }}
-[data-baseweb="popover"] ul, [data-baseweb="menu"] {{ background:#211b17 !important; border-radius:var(--r-sm); }}
+/* Open dropdown menus: Streamlit renders them in a portal as fixed panels, one per widget type.
+   Same glass as the sidebar (blurred surface; only one menu is ever open at a time). */
+[data-testid="stSelectboxDropdown"], [data-testid="stSelectboxVirtualDropdown"],
+[data-testid="stMultiSelectDropdown"], [data-testid="stMultiSelectVirtualDropdown"] {{
+  background:var(--glass-strong) !important;
+  -webkit-backdrop-filter:var(--blur); backdrop-filter:var(--blur);
+  border:1px solid var(--edge) !important; border-radius:var(--r-lg) !important;
+  box-shadow:var(--edge-hi), var(--shadow-lift) !important;
+  padding-block:6px; animation:sa-reveal .18s var(--ease);
+}}
+[data-testid$="Dropdown"] [role="listbox"] {{ scrollbar-width:thin; scrollbar-color:rgba(255,240,220,.18) transparent; }}
+[data-testid$="Dropdown"] [role="option"] {{ padding:0 8px !important; }}
+[data-testid$="Dropdown"] [role="option"] > [data-item-hl] {{
+  border-radius:var(--r-sm); color:var(--ink); transition:background .15s var(--ease), color .15s var(--ease);
+}}
+[data-testid$="Dropdown"] [role="option"][data-focused] > [data-item-hl],
+[data-testid$="Dropdown"] [role="option"][data-hovered] > [data-item-hl] {{
+  background:linear-gradient(180deg,rgba(217,180,108,.17),rgba(217,180,108,.09)) !important;
+  box-shadow:inset 0 0 0 1px rgba(217,180,108,.22);
+}}
+[data-testid$="Dropdown"] [role="option"][aria-selected="true"] > [data-item-hl] {{ color:var(--gold); }}
 [data-baseweb="tag"] {{ background:var(--gold-soft) !important; border:1px solid var(--gold-line); border-radius:999px !important; }}
 [data-baseweb="tag"] span {{ color:var(--gold) !important; }}
 .stButton > button, .stDownloadButton > button {{
@@ -299,10 +319,12 @@ code {{ color:var(--gold); background:var(--glass-chip); }}
 /* Fallbacks: no backdrop-filter support, or the viewer asked for less transparency / motion */
 @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))) {{
   [data-testid="stSidebar"], [data-testid="stExpander"] details, .sa-card {{ background:#1d1815; }}
+  [data-testid$="Dropdown"] {{ background:#1d1815 !important; }}
 }}
 @media (prefers-reduced-transparency: reduce) {{
   :root {{ --glass:#1f1a16; --glass-strong:#1a1613; --glass-hover:#252019; }}
-  [data-testid="stSidebar"], [data-testid="stExpander"] details, .sa-card {{ -webkit-backdrop-filter:none; backdrop-filter:none; }}
+  [data-testid="stSidebar"], [data-testid="stExpander"] details, .sa-card,
+  [data-testid$="Dropdown"] {{ -webkit-backdrop-filter:none; backdrop-filter:none; }}
 }}
 @media (prefers-reduced-motion: reduce) {{
   .stApp::before {{ animation:none; }}
