@@ -157,14 +157,17 @@ code {{ color:var(--gold); background:var(--glass-chip); }}
 }}
 [data-baseweb="select"] > div:focus-within {{ border-color:var(--gold-line) !important; box-shadow:0 0 0 3px var(--gold-soft); }}
 /* Open dropdown menus: Streamlit renders them in a portal as fixed panels, one per widget type.
-   Same glass as the sidebar (blurred surface; only one menu is ever open at a time). */
+   Same glass as the sidebar (blurred surface; only one menu is ever open at a time).
+   Streamlit places the panel with an inline transform: translate(x, y), so the panel must never
+   get a transform animation or transition (it would draw at the window's corner until it ended).
+   It opens instantly. */
 [data-testid="stSelectboxDropdown"], [data-testid="stSelectboxVirtualDropdown"],
 [data-testid="stMultiSelectDropdown"], [data-testid="stMultiSelectVirtualDropdown"] {{
   background:var(--glass-strong) !important;
   -webkit-backdrop-filter:var(--blur); backdrop-filter:var(--blur);
   border:1px solid var(--edge) !important; border-radius:var(--r-lg) !important;
   box-shadow:var(--edge-hi), var(--shadow-lift) !important;
-  padding-block:6px; animation:sa-reveal .18s var(--ease);
+  padding-block:6px; animation:none !important; transition:none !important;
 }}
 [data-testid$="Dropdown"] [role="listbox"] {{ scrollbar-width:thin; scrollbar-color:rgba(255,240,220,.18) transparent; }}
 [data-testid$="Dropdown"] [role="option"] {{ padding:0 8px !important; }}
