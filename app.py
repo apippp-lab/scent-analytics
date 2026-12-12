@@ -348,6 +348,74 @@ code {{ color:var(--gold); background:var(--glass-chip); }}
 .sa-fam-card .eg em {{ color:var(--muted); font-style:normal; }}
 .sa-stats {{ display:flex; justify-content:space-between; font-family:var(--f-mono); font-size:12px; color:var(--faint); padding-top:14px; margin-top:6px; }}
 
+/* ── Motion & polish (all of it is switched off under prefers-reduced-motion, below) ── */
+@property --n {{ syntax:'<integer>'; inherits:false; initial-value:0; }}
+:root {{ interpolate-size:allow-keywords; --enter:.28s; --stagger:50ms; }}
+@keyframes sa-enter {{ from {{ opacity:0; transform:translateY(8px) }} to {{ opacity:1; transform:none }} }}
+@keyframes sa-fade  {{ from {{ opacity:0 }} to {{ opacity:1 }} }}
+@keyframes sa-arc   {{ from {{ stroke-dasharray:0 999 }} }}
+@keyframes sa-count {{ from {{ --n:0 }} }}
+@keyframes sa-shimmer {{ from {{ background-position:150% 0 }} to {{ background-position:-50% 0 }} }}
+
+/* Page switch: header, panels and charts fade in as each page mounts (backwards fill keeps hover working afterwards) */
+.sa-head {{ animation:sa-fade .3s var(--ease) backwards; }}
+.sa-card, .sa-bridge, .sa-empty, [data-testid="stPlotlyChart"] {{ animation:sa-enter var(--enter) var(--ease) backwards; }}
+
+/* Result cards: staggered entrance; --i is the card's position in the list */
+.sa-match {{ position:relative; animation:sa-enter var(--enter) var(--ease) backwards;
+            animation-delay:calc(min(var(--i, 0), 9) * var(--stagger)); }}
+.sa-step-card, .sa-fam-card {{ animation:sa-enter var(--enter) var(--ease) backwards; }}
+.sa-step:nth-child(2) .sa-step-card, .sa-fam-card:nth-child(2) {{ animation-delay:50ms; }}
+.sa-step:nth-child(3) .sa-step-card, .sa-fam-card:nth-child(3) {{ animation-delay:100ms; }}
+.sa-step:nth-child(4) .sa-step-card, .sa-fam-card:nth-child(4) {{ animation-delay:150ms; }}
+.sa-step:nth-child(5) .sa-step-card, .sa-fam-card:nth-child(5) {{ animation-delay:200ms; }}
+.sa-step:nth-child(n+6) .sa-step-card, .sa-fam-card:nth-child(n+6) {{ animation-delay:250ms; }}
+
+/* Match % gauge: ring draws and number counts up from 0, starting as its card lands */
+.sa-ring .sa-arc {{ animation:sa-arc .6s var(--ease) backwards; animation-delay:calc(min(var(--i, 0), 9) * var(--stagger) + 120ms); }}
+.sa-ring .sa-num {{ font-style:normal; font-size:0; --n:var(--to); counter-reset:n var(--n);
+                   animation:sa-count .6s var(--ease) backwards; animation-delay:calc(min(var(--i, 0), 9) * var(--stagger) + 120ms); }}
+.sa-ring .sa-num::before {{ content:counter(n); content:counter(n) / ""; font-size:15px; }}
+
+/* Note pills: soft glow on hover */
+.sa-chip {{ transition:border-color .18s var(--ease), color .18s var(--ease), background .18s var(--ease), box-shadow .18s var(--ease); }}
+.sa-chip:not(.dim):hover {{ border-color:var(--gold-line); color:var(--ink); box-shadow:0 0 14px -2px rgba(217,180,108,.28); }}
+.sa-chip.shared:hover {{ background:rgba(217,180,108,.22); color:#f3d79c; }}
+
+/* Smooth expand / collapse (Search settings, layer panel, note breakdown); instant where unsupported */
+[data-testid="stExpander"] details::details-content, .sa-match .sa-why::details-content {{
+  block-size:0; overflow:clip;
+  transition:block-size .26s var(--ease), content-visibility .26s var(--ease) allow-discrete;
+}}
+[data-testid="stExpander"] details[open]::details-content, .sa-match .sa-why[open]::details-content {{ block-size:auto; }}
+
+/* Loading: skeleton cards while a search computes, and a shimmer over results that are being replaced */
+.sa-skel {{ display:grid; grid-template-columns:minmax(0,5fr) minmax(0,6fr); gap:2rem; }}
+.sa-skel-col {{ display:flex; flex-direction:column; gap:14px; }}
+.sa-skel-card {{ display:grid; grid-template-columns:64px minmax(0,1fr); gap:20px; padding:22px 24px; border-radius:var(--r-lg);
+                background:var(--glass); border:1px solid var(--edge); box-shadow:var(--edge-hi), var(--shadow); }}
+.sa-skel-card.tall {{ grid-template-columns:minmax(0,1fr); min-height:300px; align-content:start; }}
+.sa-skel-lines {{ display:flex; flex-direction:column; gap:10px; }}
+.sa-skel i {{ display:block; height:12px; border-radius:999px; }}
+.sa-skel i, .sa-skel .disc {{
+  background:linear-gradient(90deg, rgba(255,240,220,.05) 25%, rgba(255,240,220,.12) 50%, rgba(255,240,220,.05) 75%);
+  background-size:200% 100%; animation:sa-shimmer 1.3s linear infinite;
+}}
+.sa-skel .disc {{ width:64px; height:64px; border-radius:50%; }}
+[data-stale="true"] .sa-match::after {{
+  content:""; position:absolute; inset:0; border-radius:inherit; pointer-events:none;
+  background:linear-gradient(100deg, transparent 30%, rgba(255,240,220,.07) 50%, transparent 70%);
+  background-size:200% 100%; animation:sa-shimmer 1.2s linear infinite;
+}}
+
+/* Empty state */
+.sa-empty {{ display:flex; align-items:center; gap:18px; padding:22px 24px; border-radius:var(--r-lg);
+            background:var(--glass); border:1px dashed rgba(217,180,108,.28); box-shadow:var(--edge-hi); max-width:640px; }}
+.sa-empty svg {{ flex:none; }}
+.sa-empty b {{ display:block; font-family:var(--f-display); font-weight:500; font-size:22px; color:var(--ink); line-height:1.1; }}
+.sa-empty span {{ display:block; margin-top:4px; font-size:13.5px; color:var(--gold); }}
+@media (max-width:760px) {{ .sa-skel {{ grid-template-columns:minmax(0,1fr); }} .sa-skel-col:first-child {{ display:none; }} }}
+
 /* Fallbacks: no backdrop-filter support, or the viewer asked for less transparency / motion */
 @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))) {{
   [data-testid="stSidebar"], [data-testid="stExpander"] details, .sa-card {{ background:#1d1815; }}
@@ -361,9 +429,20 @@ code {{ color:var(--gold); background:var(--glass-chip); }}
 @media (prefers-reduced-motion: reduce) {{
   .stApp::before {{ animation:none; }}
   *, *::before, *::after {{ transition:none !important; animation:none !important; }}
+  [data-stale="true"] .sa-match::after {{ display:none; }}
 }}
 </style>
 """, unsafe_allow_html=True)
+
+
+SKELETON_HTML = (
+    '<div class="sa-skel" aria-hidden="true">'
+    '<div class="sa-skel-col"><div class="sa-skel-card tall"><div class="sa-skel-lines">'
+    '<i style="width:30%"></i><i style="width:65%;height:26px"></i><i style="width:45%"></i><i style="width:90%"></i><i style="width:80%"></i>'
+    '</div></div></div><div class="sa-skel-col">'
+    + ''.join('<div class="sa-skel-card"><div class="disc"></div><div class="sa-skel-lines">'
+              '<i style="width:55%;height:18px"></i><i style="width:30%"></i><i style="width:85%"></i></div></div>' for _ in range(3))
+    + '</div></div>')
 
 
 def render(markup):
@@ -678,7 +757,7 @@ def ring_svg(p, size=64):
     p = max(0.0, min(1.0, p))
     return (f'<svg width="{size}" height="{size}" viewBox="0 0 {size} {size}">'
             f'<circle cx="{size/2}" cy="{size/2}" r="{r}" fill="none" stroke="#2c2520" stroke-width="5"/>'
-            f'<circle cx="{size/2}" cy="{size/2}" r="{r}" fill="none" stroke="{GOLD}" stroke-width="5" '
+            f'<circle class="sa-arc" cx="{size/2}" cy="{size/2}" r="{r}" fill="none" stroke="{GOLD}" stroke-width="5" '
             f'stroke-linecap="round" stroke-dasharray="{circ*p:.1f} {circ:.1f}"/></svg>')
 
 
@@ -835,8 +914,8 @@ def match_card(r, n_query_notes, top=False, q_notes=None, kind='pick'):
     shared = [n.title() for n in r['Shared Notes'].split(', ')] if r['Shared Count'] else []
     shared_html = chips(shared, 'shared') if shared else '<span class="sa-chip dim">Similar profile, no exact notes shared</span>'
     render(f"""
-    <div class="sa-match{' top' if top else ''}">
-      <div class="sa-ring">{ring_svg(r['Combined'])}<span>{pct}<small>%</small></span></div>
+    <div class="sa-match{' top' if top else ''}" style="--i:{int(r['Rank']) - 1}">
+      <div class="sa-ring">{ring_svg(r['Combined'])}<span><i class="sa-num" style="--to:{pct}">{pct}</i><small>%</small></span></div>
       <div class="sa-m-body">
         <div class="sa-m-top">
           <div>
@@ -968,9 +1047,12 @@ if page == DUPE_FINDER:
                                       help="Hide flankers and variants from the same house, which aren't really dupes")
             same_gender = st.toggle('Same gender only', value=False)
 
+    loading = st.empty()
+    loading.markdown(SKELETON_HTML, unsafe_allow_html=True)
     results, n_q = find_similar(query, top_n=top_n,
                                 exclude_brand=exclude_brand, same_gender=same_gender)
 
+    loading.empty()
     left, right = st.columns([5, 6], gap='large')
     with left:
         render('<div class="sa-section"><h3>Your selection</h3></div>')
@@ -1230,8 +1312,13 @@ elif page == FIND_YOUR_SCENT:
     # Build the query vector and its summary card inputs
     if mode == 'Pick notes I like':
         if not chosen:
-            render('<p class="sa-sub" style="color:var(--gold)">Pick at least one note, or tap a vibe '
-                   'above, to see fragrances that match.</p>')
+            render('<div class="sa-empty"><svg width="44" height="44" viewBox="0 0 44 44" aria-hidden="true">'
+                   '<circle cx="22" cy="22" r="21" fill="rgba(217,180,108,.08)" stroke="rgba(217,180,108,.35)"/>'
+                   '<rect x="19" y="9" width="6" height="4" rx="1" fill="#d9b46c"/>'
+                   '<rect x="13" y="14" width="18" height="20" rx="5" fill="none" stroke="#d9b46c" stroke-width="1.6"/>'
+                   '<path d="M16 26c3-2 9-2 12 0v3.5c0 1-1 2-2 2h-8c-1 0-2-1-2-2z" fill="#d9b46c" opacity=".5"/></svg>'
+                   '<div><b>Your matches will appear here</b><span>Pick at least one note, or tap a vibe '
+                   'above, to see fragrances that match.</span></div></div>')
             st.stop()
         layers = {n: layers.get(n, 'Top') for n in chosen}
         q, q_notes = notes_query(layers), set(chosen)
@@ -1272,7 +1359,10 @@ elif page == FIND_YOUR_SCENT:
         card_args = None
         csv_name = f"find_your_scent_{df.at[pick, 'Perfume Name'][:30]}.csv"
 
+    loading = st.empty()
+    loading.markdown(SKELETON_HTML, unsafe_allow_html=True)
     results = rank_matches(q, q_notes, top_n=top_n, exclude=exclude)
+    loading.empty()
     why_kind = 'notes' if mode == 'Pick notes I like' else ('brand' if pick is None else 'pick')
     if avoid:
         # Never show an excluded fragrance, even when fewer than top_n remain
