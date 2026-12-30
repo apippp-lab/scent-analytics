@@ -494,6 +494,14 @@ code {{ color:var(--gold); background:var(--glass-chip); }}
 /* Radar gauges: the profile grows out from the centre as its card lands */
 @keyframes sa-radar {{ from {{ opacity:0; transform:scale(.25) }} to {{ opacity:1; transform:none }} }}
 .sa-radar-shape {{ transform-box:view-box; transform-origin:50% 50%; animation:sa-radar .45s var(--ease) backwards; animation-delay:calc(var(--d, 0ms) + 120ms); }}
+/* ...then its vertices pop in, one after another, as the shape reaches them */
+@keyframes sa-pop {{ from {{ opacity:0; transform:scale(0) }} to {{ opacity:1; transform:none }} }}
+.sa-radar-pt {{ transform-box:fill-box; transform-origin:50% 50%; animation:sa-pop .22s var(--ease) backwards;
+               animation-delay:calc(var(--d, 0ms) + 300ms + var(--k, 0) * 25ms); }}
+/* Faux 3D: a slight perspective lean. The scroll script nudges --rx / --ry a few degrees with the
+   pointer (desktop) or the device's tilt (phones that allow it without a prompt), and resets them. */
+.sa-radar {{ --rx:7deg; --ry:0deg; transform:perspective(640px) rotateX(var(--rx)) rotateY(var(--ry));
+            transition:transform .4s var(--ease); }}
 
 /* Bars: family share bars fill from 0 to their value, after their card lands */
 @keyframes sa-bar {{ from {{ clip-path:inset(0 100% 0 0) }} to {{ clip-path:inset(0 0 0 0) }} }}
@@ -516,8 +524,8 @@ code {{ color:var(--gold); background:var(--glass-chip); }}
    match-% ring, radar and share bar holds its animation paused at the start (empty / 0) and only
    plays, with its usual delay and easing, when the script marks it data-seen on entering the
    viewport. Without the script nothing is paused and they animate on load as before. */
-.sa-io :is(.sa-ring .sa-arc, .sa-ring .sa-num, .sa-radar-shape, .sa-share i) {{ animation-play-state:paused; }}
-.sa-io :is(.sa-ring[data-seen] .sa-arc, .sa-ring[data-seen] .sa-num, svg[data-seen] .sa-radar-shape,
+.sa-io :is(.sa-ring .sa-arc, .sa-ring .sa-num, .sa-radar-shape, .sa-radar-pt, .sa-share i) {{ animation-play-state:paused; }}
+.sa-io :is(.sa-ring[data-seen] .sa-arc, .sa-ring[data-seen] .sa-num, svg[data-seen] .sa-radar-shape, svg[data-seen] .sa-radar-pt,
            .sa-share[data-seen] i) {{ animation-play-state:running; }}
 /* The script's own element takes no space */
 [data-testid="stElementContainer"]:has(.sa-js) {{ display:none; }}
@@ -563,7 +571,11 @@ SCROLL_GAUGES_JS = """
   function watch(el) {
     if (el && !el.hasAttribute('data-sa-obs')) { el.setAttribute('data-sa-obs', ''); io.observe(el); }
   }
+  var vio = null, radars = new WeakSet();   // vio: visible-radar tracker for device tilt (set below)
   function scan() {
+    if (vio) D.querySelectorAll('svg.sa-radar').forEach(function (r) {
+      if (!radars.has(r)) { radars.add(r); vio.observe(r); }
+    });
     D.querySelectorAll('.sa-ring, .sa-share').forEach(watch);
     D.querySelectorAll('.sa-radar-shape').forEach(function (p) { watch(p.ownerSVGElement); });
   }
@@ -581,6 +593,51 @@ SCROLL_GAUGES_JS = """
   }).observe(D.body, {childList: true, subtree: true});
   D.documentElement.classList.add('sa-io');
   scan();
+
+  // Radar tilt: a few degrees toward the pointer (mouse only) or with the phone's tilt, never under
+  // reduced motion. Device tilt never asks for permission, so it works where none is needed (not iOS), and
+  // its rest position slowly follows how the phone is held, so the chart settles back to level.
+  var calm = W.matchMedia('(prefers-reduced-motion: reduce)');
+  function tilt(svg, x, y) {        // x, y in -0.5..0.5
+    svg.style.setProperty('--rx', (7 - y * 6).toFixed(2) + 'deg');
+    svg.style.setProperty('--ry', (x * 6).toFixed(2) + 'deg');
+  }
+  function untilt(svg) { svg.style.removeProperty('--rx'); svg.style.removeProperty('--ry'); }
+  var hovered = null;
+  D.addEventListener('pointermove', function (e) {
+    if (e.pointerType !== 'mouse' || calm.matches) return;
+    var svg = e.target.closest ? e.target.closest('svg.sa-radar') : null;
+    if (hovered && hovered !== svg) { untilt(hovered); hovered = null; }
+    if (!svg) return;
+    hovered = svg;
+    var r = svg.getBoundingClientRect();
+    tilt(svg, (e.clientX - r.left) / r.width - 0.5, (e.clientY - r.top) / r.height - 0.5);
+  }, {passive: true});
+  D.addEventListener('pointerout', function (e) {
+    if (hovered && !e.relatedTarget) { untilt(hovered); hovered = null; }
+  }, {passive: true});
+
+  var DOE = W.DeviceOrientationEvent;
+  if (DOE && W.matchMedia('(pointer: coarse)').matches) {   // never asks: iOS just sends no events
+    var visible = new Set(), rest = null, last = null, frame = false;
+    vio = new W.IntersectionObserver(function (entries) {
+      entries.forEach(function (e) { if (e.isIntersecting) visible.add(e.target); else visible.delete(e.target); });
+    });
+    scan();
+    function clamp(v) { return Math.max(-0.5, Math.min(0.5, v)); }
+    W.addEventListener('deviceorientation', function (e) {
+      if (calm.matches || e.beta == null || e.gamma == null) return;
+      if (!rest) rest = {b: e.beta, g: e.gamma};
+      rest.b += (e.beta - rest.b) * 0.02; rest.g += (e.gamma - rest.g) * 0.02;
+      last = {x: clamp((e.gamma - rest.g) / 40), y: clamp((e.beta - rest.b) / 40)};
+      if (frame) return;
+      frame = true;
+      W.requestAnimationFrame(function () {
+        frame = false;
+        visible.forEach(function (s) { if (s.isConnected) tilt(s, last.x, last.y); else visible.delete(s); });
+      });
+    }, {passive: true});
+  }
 })();
 </script>"""
 if 'unsafe_allow_javascript' in inspect.signature(st.html).parameters:
@@ -900,9 +957,22 @@ def radar_svg(vals, color, size=132, ghost=None):
               f'dominant-baseline="middle" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif">{AXES[i]}</text>')
     if ghost is not None:
         g += f'<polygon class="sa-radar-shape" points="{poly(ghost)}" fill="none" stroke="{MUTED}" stroke-dasharray="3 3" stroke-width="1"/>'
-    g += (f'<polygon class="sa-radar-shape" points="{poly(vals)}" fill="{color}" fill-opacity=".28" stroke="{color}" '
-          f'stroke-width="1.6" stroke-linejoin="round"/>')
-    return f'<svg width="{size}" height="{size}" viewBox="0 0 {size} {size}" style="display:block;margin:0 auto;max-width:100%">{g}</svg>'
+    # Faux depth, in the chart's own colour: a fill that is richer at the top and fades lower down,
+    # a soft shadow beneath, and a faint cream gloss over the top half. Ids are unique per chart.
+    u = 'rd' + hashlib.md5(f'{vals}{color}{size}{ghost}'.encode()).hexdigest()[:8]
+    g = (f'<defs><linearGradient id="{u}f" x1="0" y1="0" x2="0" y2="1">'
+         f'<stop offset="0" stop-color="{color}" stop-opacity=".5"/><stop offset="1" stop-color="{color}" stop-opacity=".14"/></linearGradient>'
+         f'<linearGradient id="{u}g" x1="0" y1="0" x2="0" y2="1">'
+         f'<stop offset="0" stop-color="#fff0dc" stop-opacity=".26"/><stop offset=".55" stop-color="#fff0dc" stop-opacity="0"/></linearGradient>'
+         f'<filter id="{u}s" x="-25%" y="-25%" width="150%" height="160%">'
+         f'<feDropShadow dx="0" dy="4" stdDeviation="3.5" flood-color="#000" flood-opacity=".55"/></filter></defs>') + g
+    g += (f'<g filter="url(#{u}s)"><polygon class="sa-radar-shape" points="{poly(vals)}" fill="url(#{u}f)" stroke="{color}" '
+          f'stroke-width="1.6" stroke-linejoin="round"/></g>'
+          f'<polygon class="sa-radar-shape" points="{poly(vals)}" fill="url(#{u}g)"/>')
+    g += ''.join(f'<circle class="sa-radar-pt" style="--k:{i}" cx="{x:.1f}" cy="{y:.1f}" r="2.6" fill="{color}" '
+                 f'stroke="{BG}" stroke-width="1.2"/>' for i, (x, y) in enumerate(pt(v, i) for i, v in enumerate(vals)))
+    return (f'<svg class="sa-radar" width="{size}" height="{size}" viewBox="0 0 {size} {size}" '
+            f'style="display:block;margin:0 auto;max-width:100%">{g}</svg>')
 
 
 def ring_svg(p, size=64):
