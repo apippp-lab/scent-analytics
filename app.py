@@ -488,7 +488,16 @@ code {{ color:var(--gold); background:var(--glass-chip); }}
 .sa-match .sa-vis {{ grid-template-columns:132px minmax(0,1fr); gap:16px; }}
 .sa-match .sa-vis-name {{ font-size:23px; margin-top:-4px; }}
 .sa-match .sa-vis .sa-tier {{ grid-template-columns:52px minmax(0,1fr); gap:10px; }}
-@media (max-width:760px) {{ .sa-vis {{ grid-template-columns:minmax(0,1fr); }} .sa-vis-art {{ max-width:240px; }} }}
+/* Stacked: visual on top, details below. The map's detail follows the screen; inside a match card it follows
+   the card's own width (cards are also narrow beside another column) and spans the space under the score ring. */
+@media (max-width:760px) {{ .sa-vis {{ grid-template-columns:minmax(0,1fr); }} .sa-vis-art {{ width:100%; max-width:320px; margin-inline:auto; }} }}
+.sa-m-body:has(> .sa-visual) {{ container:sa-m-body / inline-size; }}
+@container sa-m-body (max-width:400px) {{
+  .sa-match .sa-visual {{ margin-left:-84px; }}   /* ring 64px + gap 20px */
+  .sa-match .sa-visual summary {{ margin-left:84px; }}
+  .sa-match .sa-vis {{ grid-template-columns:minmax(0,1fr); gap:20px; }}
+  .sa-match .sa-vis-art {{ width:100%; max-width:320px; margin-inline:auto; }}
+}}
 
 /* Smooth expand / collapse (Search settings, layer panel, note breakdown); instant where unsupported */
 [data-testid="stExpander"] details::details-content, .sa-match .sa-why::details-content, .sa-match .sa-visual::details-content {{
