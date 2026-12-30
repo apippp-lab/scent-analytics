@@ -363,7 +363,8 @@ code {{ color:var(--gold); background:var(--glass-chip); }}
 
 /* Page switch: header, panels and charts fade in as each page mounts (backwards fill keeps hover working afterwards) */
 .sa-head {{ animation:sa-fade .3s var(--ease) backwards; }}
-.sa-card, .sa-bridge, .sa-empty, [data-testid="stPlotlyChart"] {{ animation:sa-enter var(--enter) var(--ease) backwards; }}
+/* (Charts are deliberately not animated: every Plotly panel here plots thousands of map points.) */
+.sa-card, .sa-bridge, .sa-empty {{ animation:sa-enter var(--enter) var(--ease) backwards; }}
 
 /* Result cards: staggered entrance; --i is the card's position in the list */
 .sa-match {{ position:relative; animation:sa-enter var(--enter) var(--ease) backwards;
@@ -450,6 +451,63 @@ code {{ color:var(--gold); background:var(--glass-chip); }}
 .sa-empty b {{ display:block; font-family:var(--f-display); font-weight:500; font-size:22px; color:var(--ink); line-height:1.1; }}
 .sa-empty span {{ display:block; margin-top:4px; font-size:13.5px; color:var(--gold); }}
 @media (max-width:760px) {{ .sa-skel {{ grid-template-columns:minmax(0,1fr); }} .sa-skel-col:first-child {{ display:none; }} }}
+
+/* ── Page & view transitions (CSS only: Streamlit strips scripts, so no View Transitions API) ──
+   Each page header carries data-page. Every element on the page gets a page-specific animation
+   name, so when the new header arrives the name changes and the content cross-fades in, even
+   where Streamlit reuses the old element. Reruns inside a page keep the name: nothing replays.
+   Elements that hold a Plotly chart (the scent maps) are excluded, panel and points alike.
+   Frosted surfaces (.sa-card, the expanders) fade themselves rather than their wrapper: a fading
+   ancestor would switch their backdrop blur off until the fade ended. */
+@keyframes sa-page-fys     {{ from {{ opacity:0; transform:translateY(6px) scale(.992) }} to {{ opacity:1; transform:none }} }}
+@keyframes sa-page-dupe    {{ from {{ opacity:0; transform:translateY(6px) scale(.992) }} to {{ opacity:1; transform:none }} }}
+@keyframes sa-page-journey {{ from {{ opacity:0; transform:translateY(6px) scale(.992) }} to {{ opacity:1; transform:none }} }}
+@keyframes sa-page-map     {{ from {{ opacity:0; transform:translateY(6px) scale(.992) }} to {{ opacity:1; transform:none }} }}
+[data-testid="stMain"] :is([data-testid="stElementContainer"]:not(:has([data-testid="stPlotlyChart"], .sa-card)):not([data-testid="stExpander"] *), [data-testid="stExpander"] details, .sa-card:not(:has(> .sa-vis))) {{
+  animation-duration:.3s; animation-timing-function:var(--ease); animation-fill-mode:backwards;
+}}
+[data-testid="stMain"]:has(.sa-head[data-page="fys"]) :is([data-testid="stElementContainer"]:not(:has([data-testid="stPlotlyChart"], .sa-card)):not([data-testid="stExpander"] *), [data-testid="stExpander"] details, .sa-card:not(:has(> .sa-vis))) {{ animation-name:sa-page-fys; }}
+[data-testid="stMain"]:has(.sa-head[data-page="dupe"]) :is([data-testid="stElementContainer"]:not(:has([data-testid="stPlotlyChart"], .sa-card)):not([data-testid="stExpander"] *), [data-testid="stExpander"] details, .sa-card:not(:has(> .sa-vis))) {{ animation-name:sa-page-dupe; }}
+[data-testid="stMain"]:has(.sa-head[data-page="journey"]) :is([data-testid="stElementContainer"]:not(:has([data-testid="stPlotlyChart"], .sa-card)):not([data-testid="stExpander"] *), [data-testid="stExpander"] details, .sa-card:not(:has(> .sa-vis))) {{ animation-name:sa-page-journey; }}
+[data-testid="stMain"]:has(.sa-head[data-page="map"]) :is([data-testid="stElementContainer"]:not(:has([data-testid="stPlotlyChart"], .sa-card)):not([data-testid="stExpander"] *), [data-testid="stExpander"] details, .sa-card:not(:has(> .sa-vis))) {{ animation-name:sa-page-map; }}
+
+/* Sub-tabs (the mode radio on Find Your Scent and Scent Journey): the header carries the chosen mode,
+   so switching it cross-fades everything below the radio while the header and radio stay put */
+@keyframes sa-sub-0 {{ from {{ opacity:0; transform:translateY(4px) }} to {{ opacity:1; transform:none }} }}
+@keyframes sa-sub-1 {{ from {{ opacity:0; transform:translateY(4px) }} to {{ opacity:1; transform:none }} }}
+[data-testid="stMain"]:has(.sa-head[data-mode="0"]) [data-testid="stMainBlockContainer"] > [data-testid="stVerticalBlock"] > [data-testid="stElementContainer"]:has(> [data-testid="stRadio"]) ~ :is([data-testid="stElementContainer"]:not(:has([data-testid="stPlotlyChart"], .sa-card)):not([data-testid="stExpander"] *), [data-testid="stExpander"] details, .sa-card:not(:has(> .sa-vis))),
+[data-testid="stMain"]:has(.sa-head[data-mode="0"]) [data-testid="stMainBlockContainer"] > [data-testid="stVerticalBlock"] > [data-testid="stElementContainer"]:has(> [data-testid="stRadio"]) ~ * :is([data-testid="stElementContainer"]:not(:has([data-testid="stPlotlyChart"], .sa-card)):not([data-testid="stExpander"] *), [data-testid="stExpander"] details, .sa-card:not(:has(> .sa-vis))) {{ animation-name:sa-sub-0; }}
+[data-testid="stMain"]:has(.sa-head[data-mode="1"]) [data-testid="stMainBlockContainer"] > [data-testid="stVerticalBlock"] > [data-testid="stElementContainer"]:has(> [data-testid="stRadio"]) ~ :is([data-testid="stElementContainer"]:not(:has([data-testid="stPlotlyChart"], .sa-card)):not([data-testid="stExpander"] *), [data-testid="stExpander"] details, .sa-card:not(:has(> .sa-vis))),
+[data-testid="stMain"]:has(.sa-head[data-mode="1"]) [data-testid="stMainBlockContainer"] > [data-testid="stVerticalBlock"] > [data-testid="stElementContainer"]:has(> [data-testid="stRadio"]) ~ * :is([data-testid="stElementContainer"]:not(:has([data-testid="stPlotlyChart"], .sa-card)):not([data-testid="stExpander"] *), [data-testid="stExpander"] details, .sa-card:not(:has(> .sa-vis))) {{ animation-name:sa-sub-1; }}
+
+/* Opening a fragrance's detail (scent visual in a card, or a clicked map dot): fade + slight scale-in,
+   with the generated artwork settling in just after */
+@keyframes sa-detail {{ from {{ opacity:0; transform:translateY(6px) scale(.985) }} to {{ opacity:1; transform:none }} }}
+@keyframes sa-art    {{ from {{ opacity:0; transform:scale(.97) }} to {{ opacity:1; transform:none }} }}
+.sa-match .sa-visual[open] .sa-vis {{ animation:sa-detail .3s var(--ease) backwards; }}
+.sa-card:has(> .sa-vis) {{ animation-name:sa-detail; animation-duration:.32s; }}
+.sa-visual[open] .sa-vis-art, .sa-card > .sa-vis .sa-vis-art {{ animation:sa-art .35s var(--ease) backwards; animation-delay:80ms; }}
+
+/* Radar gauges: the profile grows out from the centre as its card lands */
+@keyframes sa-radar {{ from {{ opacity:0; transform:scale(.25) }} to {{ opacity:1; transform:none }} }}
+.sa-radar-shape {{ transform-box:view-box; transform-origin:50% 50%; animation:sa-radar .45s var(--ease) backwards; animation-delay:calc(var(--d, 0ms) + 120ms); }}
+
+/* Bars: family share bars fill from 0 to their value, after their card lands */
+@keyframes sa-bar {{ from {{ clip-path:inset(0 100% 0 0) }} to {{ clip-path:inset(0 0 0 0) }} }}
+.sa-share i {{ animation:sa-bar .6s var(--ease) backwards; animation-delay:calc(var(--d, 0ms) + 120ms); }}
+.sa-step:nth-child(2), .sa-fam-card:nth-child(2) {{ --d:50ms; }}
+.sa-step:nth-child(3), .sa-fam-card:nth-child(3) {{ --d:100ms; }}
+.sa-step:nth-child(4), .sa-fam-card:nth-child(4) {{ --d:150ms; }}
+.sa-step:nth-child(5), .sa-fam-card:nth-child(5) {{ --d:200ms; }}
+.sa-step:nth-child(n+6), .sa-fam-card:nth-child(n+6) {{ --d:250ms; }}
+
+/* Scent-map clustering switch: the legend cross-fades to the new groups (the plotted points never animate).
+   .sa-stats carries the chosen algorithm, so switching changes the animation name and replays it. */
+@keyframes sa-legend-a {{ from {{ opacity:0 }} to {{ opacity:1 }} }}
+@keyframes sa-legend-b {{ from {{ opacity:0 }} to {{ opacity:1 }} }}
+.js-plotly-plot .legend .traces {{ animation:sa-fade .3s var(--ease) backwards; }}
+[data-testid="stMain"]:has(.sa-stats[data-color="family"]) .js-plotly-plot .legend .traces {{ animation-name:sa-legend-a; animation-delay:60ms; }}
+[data-testid="stMain"]:has(.sa-stats[data-color="dbscan"]) .js-plotly-plot .legend .traces {{ animation-name:sa-legend-b; animation-delay:60ms; }}
 
 /* Fallbacks: no backdrop-filter support, or the viewer asked for less transparency / motion */
 @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))) {{
@@ -779,8 +837,8 @@ def radar_svg(vals, color, size=132, ghost=None):
         g += (f'<text x="{lx:.1f}" y="{ly:.1f}" fill="#8b7d6f" font-size="9" text-anchor="middle" '
               f'dominant-baseline="middle" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif">{AXES[i]}</text>')
     if ghost is not None:
-        g += f'<polygon points="{poly(ghost)}" fill="none" stroke="{MUTED}" stroke-dasharray="3 3" stroke-width="1"/>'
-    g += (f'<polygon points="{poly(vals)}" fill="{color}" fill-opacity=".28" stroke="{color}" '
+        g += f'<polygon class="sa-radar-shape" points="{poly(ghost)}" fill="none" stroke="{MUTED}" stroke-dasharray="3 3" stroke-width="1"/>'
+    g += (f'<polygon class="sa-radar-shape" points="{poly(vals)}" fill="{color}" fill-opacity=".28" stroke="{color}" '
           f'stroke-width="1.6" stroke-linejoin="round"/>')
     return f'<svg width="{size}" height="{size}" viewBox="0 0 {size} {size}" style="display:block;margin:0 auto;max-width:100%">{g}</svg>'
 
@@ -803,9 +861,15 @@ def chips(items, cls=''):
     return '<div class="sa-chips">' + ''.join(f'<span class="sa-chip {cls}">{esc(n)}</span>' for n in items) + '</div>'
 
 
-def page_header(eyebrow, title, sub):
+PAGE_KEYS = {'Find Your Scent': 'fys', 'Dupe Finder': 'dupe',
+             'Scent Journey Navigator': 'journey', 'Interactive Scent Map': 'map'}
+
+
+def page_header(eyebrow, title, sub, mode=None):
+    # data-page / data-mode only drive the CSS page and sub-tab transitions
+    mode_attr = '' if mode is None else f' data-mode="{mode}"'
     render(f"""
-    <div class="sa-head">
+    <div class="sa-head" data-page="{PAGE_KEYS.get(eyebrow, 'page')}"{mode_attr}>
       <span class="sa-eyebrow">{esc(eyebrow)}</span>
       <h2 class="sa-title">{esc(title)}</h2>
       <p class="sa-sub">{esc(sub)}</p>
@@ -1261,12 +1325,14 @@ if page == DUPE_FINDER:
 # PAGE 2: SCENT JOURNEY
 # ─────────────────────────────────────────────
 elif page == SCENT_JOURNEY:
+    journey_modes = ['Two scent families', 'Two fragrances']
     page_header('Scent Journey Navigator', 'Move between scents one step at a time',
                 'Choose where you are and where you want to go. Each stop is a real fragrance '
-                'that sits between the two on the scent map, so the change never feels abrupt.')
+                'that sits between the two on the scent map, so the change never feels abrupt.',
+                mode=journey_modes.index(st.session_state.get('journey_mode', journey_modes[0])))
 
-    mode = st.radio('Plan a journey between', ['Two scent families', 'Two fragrances'],
-                    horizontal=True)
+    mode = st.radio('Plan a journey between', journey_modes,
+                    horizontal=True, key='journey_mode')
     c1, c2, c3 = st.columns([5, 5, 3])
     if mode == 'Two scent families':
         with c1:
@@ -1383,7 +1449,7 @@ elif page == SCENT_MAP:
             mask &= df['Brand'].isin(brands).values
         if min_ratings:
             mask &= (df['Rating Count'] >= min_ratings).values
-        render(f'<div class="sa-stats"><span>Total {len(df):,}</span><span>Matching {int(mask.sum()):,}</span></div>')
+        render(f'<div class="sa-stats" data-color="{"dbscan" if color_by.startswith("DBSCAN") else "family"}"><span>Total {len(df):,}</span><span>Matching {int(mask.sum()):,}</span></div>')
 
     with mcol:
         fig_map = build_scent_map(highlight_idx=[search] if search is not None else None,
@@ -1421,11 +1487,13 @@ elif page == SCENT_MAP:
 # PAGE 4: FIND YOUR SCENT
 # ─────────────────────────────────────────────
 elif page == FIND_YOUR_SCENT:
+    fys_modes = ['Pick notes I like', 'Start from a scent I know']
     page_header('Find Your Scent', 'New to fragrances? Start here',
                 'Tell us the notes you like — or a scent you already know — '
-                "and we'll find fragrances that fit.")
+                "and we'll find fragrances that fit.",
+                mode=fys_modes.index(st.session_state.get('fys_mode', fys_modes[0])))
 
-    mode = st.radio('How do you want to start?', ['Pick notes I like', 'Start from a scent I know'],
+    mode = st.radio('How do you want to start?', fys_modes,
                     horizontal=True, key='fys_mode')
 
     exclude = np.zeros(len(df), bool)
