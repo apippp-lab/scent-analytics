@@ -494,15 +494,23 @@ code {{ color:var(--gold); background:var(--glass-chip); }}
 
 /* Accord wheel: a glass dome built from SVG gradients. The disc tilts; the labels are a separate, untilted
    layer so the text stays crisp. Plays once: body, slices from the centre, then glow and glass. The scroll
-   script watches the disc, and nudges --rx / --ry a few degrees with the pointer (desktop) or the
-   device's tilt (phones that allow it without a prompt). */
-.sa-wheel {{ position:relative; max-width:440px; margin:0 auto; }}
+   script watches the disc, counts the percentages up as they fade in, and nudges --rx / --ry a few degrees
+   with the pointer (desktop) or the device's tilt (phones that allow it without a prompt).
+   Compact wheels only get the entrance: no tilt and no shimmer. */
+.sa-wheel {{ --rx:7deg; --ry:0deg; position:relative; max-width:440px; margin:0 auto; }}
 .sa-wheel svg {{ display:block; width:100%; height:auto; overflow:visible; }}
 .sa-wheel.compact {{ max-width:168px; }}
-.sa-disc {{ --rx:7deg; --ry:0deg; transform:perspective(1100px) rotateX(var(--rx)) rotateY(var(--ry));
+.sa-disc, .sa-shimmer {{ transform:perspective(1100px) rotateX(var(--rx)) rotateY(var(--ry));
            transition:transform .4s var(--ease); }}
 .sa-wheel.compact .sa-disc {{ transform:perspective(640px) rotateX(var(--rx)) rotateY(var(--ry)); }}
-.sa-wheel-labels {{ position:absolute; inset:0; pointer-events:none; }}
+.sa-wheel-labels, .sa-shimmer {{ position:absolute; inset:0; pointer-events:none; }}
+/* Idle: every 7s a faint band of light crosses the glass. It is its own layer, clipped to the dome and moved
+   by transform alone, so the wheel underneath is never repainted; at rest it waits outside the clip. */
+.sa-shimmer i {{ position:absolute; left:22.22%; top:16.46%; width:55.56%; aspect-ratio:1; border-radius:50%; overflow:hidden; }}
+.sa-shimmer i::before {{ content:""; position:absolute; top:-25%; left:0; width:46%; height:150%; transform:translateX(-190%) rotate(20deg);
+                       background:linear-gradient(90deg, transparent, rgba(255,248,235,.17) 50%, transparent);
+                       animation:sa-shimmer 7s ease-in-out 1.6s infinite; }}
+@keyframes sa-shimmer {{ from {{ transform:translateX(-190%) rotate(20deg) }} 26%, to {{ transform:translateX(310%) rotate(20deg) }} }}
 .sa-wheel-labels text {{ font-family:var(--f-body); font-size:13.5px; font-weight:600; fill:var(--ink); }}
 .sa-wheel-labels .pct {{ font-size:13px; font-weight:500; fill:var(--gold); font-variant-numeric:tabular-nums; }}
 .sa-wheel-cap {{ text-align:center; font-size:12px; line-height:1.5; color:var(--faint); }}
@@ -517,6 +525,7 @@ code {{ color:var(--gold); background:var(--glass-chip); }}
 .sa-disc-body {{ animation:sa-disc-in .35s var(--ease) backwards; animation-delay:var(--d, 0ms); }}
 .sa-slice {{ animation:sa-slice .42s var(--ease) backwards; animation-delay:calc(var(--d, 0ms) + 60ms + var(--k, 0) * 25ms); }}
 .sa-wheel-glow {{ animation:sa-fade .35s ease-out backwards; animation-delay:calc(var(--d, 0ms) + 320ms); }}
+.sa-wheel-key {{ animation:sa-fade .3s ease-out backwards; animation-delay:calc(var(--d, 0ms) + 260ms); }}
 .sa-wheel-labels g {{ animation:sa-fade .3s ease-out backwards; animation-delay:calc(var(--d, 0ms) + 260ms + var(--k, 0) * 25ms); }}
 
 /* Bars: family share bars fill from 0 to their value, after their card lands */
@@ -543,8 +552,9 @@ code {{ color:var(--gold); background:var(--glass-chip); }}
 .sa-io :is(.sa-ring .sa-arc, .sa-ring .sa-num, .sa-disc-body, .sa-share i) {{ animation-play-state:paused; }}
 .sa-io :is(.sa-ring[data-seen] .sa-arc, .sa-ring[data-seen] .sa-num, svg[data-seen] .sa-disc-body,
            .sa-share[data-seen] i) {{ animation-play-state:running; }}
-.sa-io .sa-wheel :is(.sa-slice, .sa-wheel-glow, .sa-wheel-labels g) {{ animation-play-state:paused; }}
-.sa-io .sa-wheel:has(svg[data-seen]) :is(.sa-slice, .sa-wheel-glow, .sa-wheel-labels g) {{ animation-play-state:running; }}
+.sa-io .sa-wheel :is(.sa-slice, .sa-wheel-glow, .sa-wheel-labels g), .sa-io .sa-shimmer i::before, .sa-io .sa-wheel-key {{ animation-play-state:paused; }}
+.sa-io .sa-wheel:has(svg[data-seen]) :is(.sa-slice, .sa-wheel-glow, .sa-wheel-labels g), .sa-io svg[data-seen] ~ .sa-shimmer i::before,
+.sa-io .sa-wheel:has(svg[data-seen]) + .sa-wheel-key {{ animation-play-state:running; }}
 /* The script's own element takes no space */
 [data-testid="stElementContainer"]:has(.sa-js) {{ display:none; }}
 
@@ -571,6 +581,7 @@ code {{ color:var(--gold); background:var(--glass-chip); }}
 # Each ring, wheel and bar is observed once and marked data-seen the first time half of it is
 # visible. New gauges from reruns and page switches are picked up by a MutationObserver that
 # ignores changes inside Plotly charts, so the scent map's hover updates cost nothing.
+# Keep '<' followed by a letter or digit out of the script, comments included: st.html would drop it.
 SCROLL_GAUGES_JS = """
 <span class="sa-js" hidden></span><script>
 (function () {
@@ -579,11 +590,46 @@ SCROLL_GAUGES_JS = """
     var slot = window.frameElement.closest('[data-testid="stElementContainer"]');
     if (slot) slot.style.display = 'none';
   }
-  if (W.__saScrollGaugesV2 || !('IntersectionObserver' in W)) return;
-  W.__saScrollGaugesV2 = true;
+  if (W.__saScrollGaugesV3 || !('IntersectionObserver' in W)) return;
+  W.__saScrollGaugesV3 = true;
+  var calm = W.matchMedia('(prefers-reduced-motion: reduce)');
+  // Wheel percentages count up from 0 while their labels fade in. Only the text on screen changes; it ends
+  // on exactly the text the app rendered, and if the app updates a number midway, that one is left alone.
+  function countUp(wheel) {
+    if (calm.matches) return;
+    var delay = 260 + (parseFloat(W.getComputedStyle(wheel).getPropertyValue('--d')) || 0), t0 = null;
+    var nums = [];
+    wheel.parentNode.querySelectorAll('.sa-wheel-labels .pct, .sa-wheel-key b').forEach(function (el) {
+      var node = el.firstChild, m = node && /^([0-9]+)%%$/.exec(node.data);
+      if (!m) return;                                    // 'under 1%%' labels stay as they are
+      if (el.tagName === 'B') {                          // hold the legend's columns still
+        el.style.minWidth = el.getBoundingClientRect().width + 'px'; el.style.display = 'inline-block';
+      }
+      nums.push({el: el, node: node, to: +m[1], end: node.data, last: node.data = '0%%'});
+    });
+    function step(now) {
+      if (t0 === null) t0 = now;
+      var t = Math.max(0, Math.min(1, (now - t0 - delay) / 520)), k = 1 - Math.pow(1 - t, 3);
+      nums = nums.filter(function (n) {
+        var ours = n.node.data === n.last;
+        if (ours) {
+          var text = t < 1 ? Math.round(n.to * k) + '%%' : n.end;
+          if (text !== n.last) n.node.data = n.last = text;
+        }
+        if (ours && t < 1) return true;
+        n.el.style.minWidth = n.el.style.display = '';
+        return false;
+      });
+      if (nums.length) W.requestAnimationFrame(step);
+    }
+    W.requestAnimationFrame(step);
+  }
   var io = new W.IntersectionObserver(function (entries) {
     entries.forEach(function (e) {
-      if (e.isIntersecting) { e.target.setAttribute('data-seen', ''); io.unobserve(e.target); }
+      if (!e.isIntersecting) return;
+      e.target.setAttribute('data-seen', '');
+      io.unobserve(e.target);
+      if (e.target.matches('svg.sa-disc')) countUp(e.target.parentNode);
     });
   }, {threshold: 0.5});
   function watch(el) {
@@ -591,7 +637,7 @@ SCROLL_GAUGES_JS = """
   }
   var vio = null, discs = new WeakSet();   // vio: visible-wheel tracker for device tilt (set below)
   function scan() {
-    if (vio) D.querySelectorAll('svg.sa-disc').forEach(function (r) {
+    if (vio) D.querySelectorAll('.sa-wheel:not(.compact) > svg.sa-disc').forEach(function (r) {
       if (!discs.has(r)) { discs.add(r); vio.observe(r); }
     });
     D.querySelectorAll('.sa-ring, .sa-share, svg.sa-disc').forEach(watch);
@@ -614,16 +660,20 @@ SCROLL_GAUGES_JS = """
   // Wheel tilt: a few degrees toward the pointer (mouse only) or with the phone's tilt, never under
   // reduced motion. Device tilt never asks for permission, so it works where none is needed (not iOS), and
   // its rest position slowly follows how the phone is held, so the chart settles back to level.
-  var calm = W.matchMedia('(prefers-reduced-motion: reduce)');
+  // Set on the wheel, so the disc and its shimmer lean together. Compact wheels stay still.
+  var TILTS = '.sa-wheel:not(.compact) > svg.sa-disc';
   function tilt(svg, x, y) {        // x, y in -0.5..0.5
-    svg.style.setProperty('--rx', (7 - y * 6).toFixed(2) + 'deg');
-    svg.style.setProperty('--ry', (x * 6).toFixed(2) + 'deg');
+    svg.parentNode.style.setProperty('--rx', (7 - y * 8).toFixed(2) + 'deg');
+    svg.parentNode.style.setProperty('--ry', (x * 8).toFixed(2) + 'deg');
   }
-  function untilt(svg) { svg.style.removeProperty('--rx'); svg.style.removeProperty('--ry'); }
+  function untilt(svg) {
+    if (!svg.parentNode) return;
+    svg.parentNode.style.removeProperty('--rx'); svg.parentNode.style.removeProperty('--ry');
+  }
   var hovered = null;
   D.addEventListener('pointermove', function (e) {
     if (e.pointerType !== 'mouse' || calm.matches) return;
-    var svg = e.target.closest ? e.target.closest('svg.sa-disc') : null;
+    var svg = e.target.closest ? e.target.closest(TILTS) : null;
     if (hovered && hovered !== svg) { untilt(hovered); hovered = null; }
     if (!svg) return;
     hovered = svg;
@@ -1062,7 +1112,7 @@ def accord_wheel(shares, caption='', compact=False):
         <g class="sa-disc-body">{disc(R + 4, 'none', extra=f'stroke="url(#{u}bezel)" stroke-width="6.5"')}
           {disc(R + 7.2, 'none', extra='stroke="#fff3d9" stroke-opacity=".5" stroke-width=".8"')}</g>
       </svg>
-      {'' if compact else f'<svg class="sa-wheel-labels" {box} aria-hidden="true">{text}</svg>'}
+      {'' if compact else f'<div class="sa-shimmer" aria-hidden="true"><i></i></div><svg class="sa-wheel-labels" {box} aria-hidden="true">{text}</svg>'}
     </div>{under}</div>"""
 
 
