@@ -28,7 +28,6 @@ st.set_page_config(
     page_title='Scent Analytics · Fragrance Matcher',
     page_icon='🧴',
     layout='wide',
-    initial_sidebar_state='auto',
 )
 
 # ─────────────────────────────────────────────
@@ -68,6 +67,10 @@ ACCORD_AXES = {
 }
 ACCORD_TO_AXIS = {a: axis for axis, accs in ACCORD_AXES.items() for a in accs}
 AXES = list(ACCORD_AXES)
+
+# CSS selectors for the floating navigation bar: the radio itself, and the page-level slot that holds it
+NAV = '[role="radiogroup"][aria-label="Navigate"]'
+NAV_SLOT = f'[data-testid="stVerticalBlock"] > :has({NAV}):not([data-testid="stElementContainer"])'
 
 # ─────────────────────────────────────────────
 # CUSTOM CSS
@@ -128,28 +131,84 @@ h1, h2, h3, h4 {{ font-family:var(--f-display) !important; color:var(--ink) !imp
 hr {{ border-color:var(--edge) !important; }}
 code {{ color:var(--gold); background:var(--glass-chip); }}
 
-/* Sidebar: frosted glass (blurred surface 1 of 3) */
-[data-testid="stSidebar"] {{
-  background:var(--glass-strong);
-  -webkit-backdrop-filter:var(--blur); backdrop-filter:var(--blur);
-  border-right:1px solid var(--edge);
-  box-shadow:var(--edge-hi), 12px 0 40px -24px rgba(0,0,0,.6);
+/* Navigation: a floating frosted bar (blurred surface 1 of 3). The slot is fixed; the bar inside it sets the width.
+   Desktop: docked left, collapsed to short labels; hovering widens it over the content.
+   Mobile: docked to the bottom, icon above short label.
+   Labels are "icon, words", with the words only shown when expanded in <em>. */
+.stApp {{ --nav-x:20px; --nav-w:128px; --nav-open:268px; --nav-gap:4px; --nav-t:.28s; }}
+{NAV_SLOT} {{ position:fixed; z-index:100; min-width:0; }}
+{NAV_SLOT} :is([data-testid="stVerticalBlock"], [data-testid="stElementContainer"], [data-testid="stRadio"]) {{
+  width:100% !important; max-width:none; animation:none !important; opacity:1 !important;   /* a fading or moving ancestor would break the blur */
 }}
-[data-testid="stSidebar"] > div, [data-testid="stSidebarContent"] {{ background:transparent; }}
-[data-testid="stSidebar"] [role="radiogroup"] {{ gap:6px; }}
-[data-testid="stSidebar"] [role="radiogroup"] label {{
-  width:100%; padding:11px 14px; margin:0; border-radius:var(--r-sm); border:1px solid transparent;
-  color:var(--muted); cursor:pointer;
-  transition:background .2s var(--ease), color .2s var(--ease), border-color .2s var(--ease), transform .2s var(--ease);
+{NAV_SLOT} [data-testid="stWidgetLabel"] {{ display:none; }}
+{NAV} {{
+  --i:0; position:relative; display:flex; flex-wrap:nowrap; gap:var(--nav-gap); width:100%; padding:8px; box-sizing:border-box;
+  background:var(--glass-strong); border:1px solid var(--edge); border-radius:26px;
+  -webkit-backdrop-filter:blur(22px) saturate(180%); backdrop-filter:blur(22px) saturate(180%);
+  box-shadow:inset 0 1px 0 rgba(255,244,230,.16), var(--shadow-lift);
 }}
-[data-testid="stSidebar"] [role="radiogroup"] label:hover {{ background:var(--glass-chip); color:var(--ink); }}
-[data-testid="stSidebar"] [role="radiogroup"] label > div:first-child:not(:has([data-testid="stMarkdownContainer"])),
-[data-testid="stSidebar"] [role="radiogroup"] label > div > div:first-child:not([data-testid]) {{ display:none; }}
-[data-testid="stSidebar"] [role="radiogroup"] label:has(input:checked) {{
-  background:linear-gradient(180deg,rgba(217,180,108,.18),rgba(217,180,108,.08));
-  border-color:var(--gold-line); color:var(--ink); box-shadow:var(--edge-hi);
+{NAV}:has(> :nth-child(2) input:checked) {{ --i:1; }}
+{NAV}:has(> :nth-child(3) input:checked) {{ --i:2; }}
+{NAV}:has(> :nth-child(4) input:checked) {{ --i:3; }}
+/* The gold pill: one item in size, moved by whole items, so it tracks the bar at any width */
+{NAV}::before {{
+  content:""; position:absolute; border-radius:18px; pointer-events:none;
+  background:linear-gradient(180deg,#e6c786,var(--gold) 55%,#cba459);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.35), 0 6px 16px -8px rgba(217,180,108,.55);
+  transition:transform .26s var(--ease);
 }}
-[data-testid="stSidebar"] [role="radiogroup"] label p {{ font-size:14px; font-weight:450; }}
+{NAV} > * {{ position:relative; margin:0; padding:0; }}
+{NAV} label {{
+  display:flex; align-items:center; width:100%; margin:0; padding:0 12px; box-sizing:border-box;
+  border-radius:18px; cursor:pointer; transition:background .2s var(--ease);
+}}
+{NAV} label > div {{ margin:0; padding:0; }}
+{NAV} label > div:first-child:not(:has([data-testid="stMarkdownContainer"])),
+{NAV} label > div > div:first-child:not([data-testid]) {{ display:none; }}
+{NAV} label p {{
+  display:flex; align-items:center; margin:0; white-space:nowrap; line-height:1.2;
+  font-size:14px; font-weight:500; color:var(--muted); transition:color .2s var(--ease);
+}}
+{NAV} label p strong {{ flex:none; width:20px; font-size:17px; font-weight:400; line-height:1; text-align:center; }}
+{NAV} label p em {{ font-style:normal; }}
+{NAV} label:not(:has(input:checked)):hover {{ background:var(--glass-chip); }}
+{NAV} label:hover p {{ color:var(--ink); }}
+{NAV} label:has(input:checked) p {{ color:#1c140b; }}
+{NAV} label[data-focus-visible] {{ outline:2px solid var(--ink); outline-offset:-3px; }}
+
+@media (min-width:821px) {{
+  [data-testid="stMain"] {{ padding-left:calc(var(--nav-x) + var(--nav-w)); }}
+  .block-container {{ padding-left:2.25rem; }}
+  {NAV_SLOT} {{ left:var(--nav-x); top:88px; width:fit-content !important; }}
+  {NAV} {{ flex-direction:column; width:var(--nav-w); transition:width var(--nav-t) ease; }}
+  {NAV} > * {{ flex:none; width:100%; }}
+  {NAV} label {{ height:46px; }}
+  {NAV}::before {{ inset:8px 8px auto; height:46px; transform:translateY(calc(var(--i) * (100% + var(--nav-gap)))); }}
+  {NAV} label p strong {{ margin-right:9px; }}
+  {NAV} label p em {{
+    display:block; overflow:hidden; max-width:0; opacity:0;
+    transition:max-width var(--nav-t) ease, opacity var(--nav-t) ease, margin var(--nav-t) ease;
+  }}
+}}
+@media (min-width:821px) and (hover:hover) and (pointer:fine) {{
+  {NAV}:hover {{ width:var(--nav-open); }}
+  {NAV}:hover label p em {{ max-width:9.5em; opacity:1; margin-left:.28em; }}
+  {NAV}:hover > :nth-child(n+3) p strong + em {{ margin:0 .28em 0 0; }}
+}}
+@media (max-width:820px) {{
+  .block-container {{ padding-bottom:calc(7.5rem + env(safe-area-inset-bottom, 0px)); }}
+  {NAV_SLOT} {{ left:12px; right:12px; bottom:calc(12px + env(safe-area-inset-bottom, 0px)); width:auto !important; max-width:460px; margin-inline:auto; }}
+  {NAV} {{ flex-direction:row; padding:6px; }}
+  {NAV} > * {{ flex:1 1 0; min-width:0; }}
+  {NAV}::before {{
+    left:6px; top:6px; height:54px; width:calc((100% - 12px - 3 * var(--nav-gap)) / 4);
+    transform:translateX(calc(var(--i) * (100% + var(--nav-gap))));
+  }}
+  {NAV} label {{ height:54px; justify-content:center; padding:0 4px; }}
+  {NAV} label p {{ flex-direction:column; gap:5px; font-size:11.5px; }}
+  {NAV} label p strong {{ font-size:19px; }}
+  {NAV} label p em {{ display:none; }}
+}}
 
 /* Widgets */
 [data-baseweb="select"] > div, [data-baseweb="input"] > div, .stTextInput input {{
@@ -158,7 +217,7 @@ code {{ color:var(--gold); background:var(--glass-chip); }}
 }}
 [data-baseweb="select"] > div:focus-within {{ border-color:var(--gold-line) !important; box-shadow:0 0 0 3px var(--gold-soft); }}
 /* Open dropdown menus: Streamlit renders them in a portal as fixed panels, one per widget type.
-   Same glass as the sidebar (blurred surface; only one menu is ever open at a time).
+   Same glass as the navigation bar (blurred surface; only one menu is ever open at a time).
    Streamlit places the panel with an inline transform: translate(x, y), so the panel must never
    get a transform animation or transition (it would draw at the window's corner until it ended).
    It opens instantly. */
@@ -213,10 +272,21 @@ code {{ color:var(--gold); background:var(--glass-chip); }}
 }}
 
 /* ── Custom components ── */
-.sa-brand {{ display:flex; align-items:center; gap:10px; padding:6px 0 2px; }}
-.sa-brand h1 {{ margin:0 !important; padding:0 !important; font-size:26px !important; font-weight:500; color:var(--gold) !important; line-height:1; }}
-.sa-brand-sub {{ margin:8px 0 24px; font-size:10.5px; letter-spacing:.2em; text-transform:uppercase; color:var(--faint); }}
-.sa-foot {{ font-size:12px; color:var(--faint); line-height:1.7; padding-top:22px; margin-top:14px; }}
+.sa-brand {{ display:flex; align-items:center; gap:9px; }}
+.sa-brand svg {{ flex:none; }}
+.sa-brand h1 {{ margin:0 !important; padding:0 !important; font-size:20px !important; font-weight:500; color:var(--gold) !important; line-height:1; white-space:nowrap; }}
+.sa-brand-sub {{ margin-top:7px; font-size:9.5px; letter-spacing:.18em; text-transform:uppercase; color:var(--faint); white-space:nowrap; }}
+[data-testid="stElementContainer"]:has(.sa-brand, .sa-foot) {{ animation:none !important; }}   /* outside the page transitions */
+@media (min-width:821px) {{
+  [data-testid="stElementContainer"]:has(.sa-brand) {{ position:fixed; left:calc(var(--nav-x) + 4px); top:24px; width:auto !important; z-index:1; }}
+}}
+/* Stats footer: rendered before the page (so st.stop() cannot drop it) and ordered last */
+[data-testid="stElementContainer"]:has(.sa-foot) {{ order:99; }}
+.sa-foot {{ font-size:11.5px; color:var(--faint); line-height:1.7; padding-top:14px; margin-top:28px; border-top:1px solid var(--edge); }}
+@media (max-width:820px) {{
+  .sa-brand-sub {{ margin-bottom:24px; }}
+  [data-testid="stElementContainer"]:has(.sa-foot) {{ display:none; }}
+}}
 .sa-foot b {{ color:var(--muted); font-weight:500; }}
 
 .sa-head {{ display:flex; flex-direction:column; gap:10px; margin-bottom:30px; }}
@@ -539,12 +609,12 @@ code {{ color:var(--gold); background:var(--glass-chip); }}
 
 /* Fallbacks: no backdrop-filter support, or the viewer asked for less transparency / motion */
 @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))) {{
-  [data-testid="stSidebar"], [data-testid="stExpander"] details, .sa-card {{ background:#1d1815; }}
+  {NAV}, [data-testid="stExpander"] details, .sa-card {{ background:#1d1815; }}
   [data-testid$="Dropdown"] {{ background:#1d1815 !important; }}
 }}
 @media (prefers-reduced-transparency: reduce) {{
   :root {{ --glass:#1f1a16; --glass-strong:#1a1613; --glass-hover:#252019; }}
-  [data-testid="stSidebar"], [data-testid="stExpander"] details, .sa-card,
+  {NAV}, [data-testid="stExpander"] details, .sa-card,
   [data-testid$="Dropdown"] {{ -webkit-backdrop-filter:none; backdrop-filter:none; }}
 }}
 @media (prefers-reduced-motion: reduce) {{
@@ -1383,25 +1453,30 @@ def build_scent_map(highlight_idx=None, sample_n=5000, mask=None, color_by='fami
     return base_layout(fig, height)
 
 # ─────────────────────────────────────────────
-# SIDEBAR
+# HEADER, NAVIGATION, FOOTER
 # ─────────────────────────────────────────────
 FIND_YOUR_SCENT, DUPE_FINDER = '◎  Find Your Scent', '✦  Dupe Finder'
 SCENT_JOURNEY, SCENT_MAP = '↝  Scent Journey Navigator', '⌗  Interactive Scent Map'
-PAGES = [FIND_YOUR_SCENT, DUPE_FINDER, SCENT_JOURNEY, SCENT_MAP]      # sidebar order
-with st.sidebar:
-    render("""
-    <div class="sa-brand">
-      <svg width="22" height="26" viewBox="0 0 22 26"><rect x="8" y="1" width="6" height="4" rx="1" fill="#d9b46c"/><rect x="6.5" y="5" width="9" height="2.5" rx="1" fill="#8a6f40"/><rect x="2" y="8" width="18" height="17" rx="4" fill="none" stroke="#d9b46c" stroke-width="1.6"/><path d="M5 18c3-2 9-2 12 0v3.5c0 1-1 2-2 2H7c-1 0-2-1-2-2z" fill="#d9b46c" opacity=".55"/></svg>
-      <h1>Scent Analytics</h1>
-    </div>
-    <div class="sa-brand-sub">Fragrance Matcher</div>""")
-    page = st.radio('Navigate', PAGES, label_visibility='collapsed')
-    render(f"""
-    <div class="sa-foot">
-      <b>{len(df):,} fragrances</b> · <b>{len(note_arr):,}</b> scent notes<br>
-      Cosine + Jaccard similarity<br>K-Means + DBSCAN · UMAP<br><br>
-      FYP · Muhammad Afif Akmal
-    </div>""")
+PAGES = [FIND_YOUR_SCENT, DUPE_FINDER, SCENT_JOURNEY, SCENT_MAP]      # navigation order
+# Shown in the bar as icon + words; *emphasised* words only appear when the desktop bar is expanded
+NAV_LABELS = {
+    FIND_YOUR_SCENT: '**◎** Find *Your Scent*',
+    DUPE_FINDER: '**✦** Dupe *Finder*',
+    SCENT_JOURNEY: '**↝** *Scent* Journey *Navigator*',
+    SCENT_MAP: '**⌗** *Interactive Scent* Map',
+}
+render("""
+<div class="sa-brand">
+  <svg width="22" height="26" viewBox="0 0 22 26"><rect x="8" y="1" width="6" height="4" rx="1" fill="#d9b46c"/><rect x="6.5" y="5" width="9" height="2.5" rx="1" fill="#8a6f40"/><rect x="2" y="8" width="18" height="17" rx="4" fill="none" stroke="#d9b46c" stroke-width="1.6"/><path d="M5 18c3-2 9-2 12 0v3.5c0 1-1 2-2 2H7c-1 0-2-1-2-2z" fill="#d9b46c" opacity=".55"/></svg>
+  <h1>Scent Analytics</h1>
+</div>
+<div class="sa-brand-sub">Fragrance Matcher</div>""")
+with st.container():
+    page = st.radio('Navigate', PAGES, format_func=NAV_LABELS.get, label_visibility='collapsed')
+render(f"""
+<div class="sa-foot">
+  <b>{len(df):,} fragrances</b> · <b>{len(note_arr):,}</b> scent notes · Cosine + Jaccard similarity · K-Means + DBSCAN · UMAP · FYP · Muhammad Afif Akmal
+</div>""")
 
 # ─────────────────────────────────────────────
 # PAGE 1: DUPE FINDER
