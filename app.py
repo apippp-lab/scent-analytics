@@ -509,6 +509,16 @@ code {{ color:var(--gold); background:var(--glass-chip); }}
 [data-testid="stMain"]:has(.sa-stats[data-color="family"]) .js-plotly-plot .legend .traces {{ animation-name:sa-legend-a; animation-delay:60ms; }}
 [data-testid="stMain"]:has(.sa-stats[data-color="dbscan"]) .js-plotly-plot .legend .traces {{ animation-name:sa-legend-b; animation-delay:60ms; }}
 
+/* Scroll-triggered gauges: once the scroll script below is running (it adds .sa-io to <html>), each
+   match-% ring, radar and share bar holds its animation paused at the start (empty / 0) and only
+   plays, with its usual delay and easing, when the script marks it data-seen on entering the
+   viewport. Without the script nothing is paused and they animate on load as before. */
+.sa-io :is(.sa-ring .sa-arc, .sa-ring .sa-num, .sa-radar-shape, .sa-share i) {{ animation-play-state:paused; }}
+.sa-io :is(.sa-ring[data-seen] .sa-arc, .sa-ring[data-seen] .sa-num, svg[data-seen] .sa-radar-shape,
+           .sa-share[data-seen] i) {{ animation-play-state:running; }}
+/* The script's own element takes no space */
+[data-testid="stElementContainer"]:has(.sa-js) {{ display:none; }}
+
 /* Fallbacks: no backdrop-filter support, or the viewer asked for less transparency / motion */
 @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))) {{
   [data-testid="stSidebar"], [data-testid="stExpander"] details, .sa-card {{ background:#1d1815; }}
@@ -526,6 +536,55 @@ code {{ color:var(--gold); background:var(--glass-chip); }}
 }}
 </style>
 """, unsafe_allow_html=True)
+
+
+# Starts the gauge animations as each gauge scrolls into view (see .sa-io in the CSS above).
+# Each ring, radar and bar is observed once and marked data-seen the first time half of it is
+# visible. New gauges from reruns and page switches are picked up by a MutationObserver that
+# ignores changes inside Plotly charts, so the scent map's hover updates cost nothing.
+SCROLL_GAUGES_JS = """
+<span class="sa-js" hidden></span><script>
+(function () {
+  var W = %s, D = W.document;
+  if (W !== window && window.frameElement) {   // component fallback: hide this iframe's slot
+    var slot = window.frameElement.closest('[data-testid="stElementContainer"]');
+    if (slot) slot.style.display = 'none';
+  }
+  if (W.__saScrollGauges || !('IntersectionObserver' in W)) return;
+  W.__saScrollGauges = true;
+  var io = new W.IntersectionObserver(function (entries) {
+    entries.forEach(function (e) {
+      if (e.isIntersecting) { e.target.setAttribute('data-seen', ''); io.unobserve(e.target); }
+    });
+  }, {threshold: 0.5});
+  function watch(el) {
+    if (el && !el.hasAttribute('data-sa-obs')) { el.setAttribute('data-sa-obs', ''); io.observe(el); }
+  }
+  function scan() {
+    D.querySelectorAll('.sa-ring, .sa-share').forEach(watch);
+    D.querySelectorAll('.sa-radar-shape').forEach(function (p) { watch(p.ownerSVGElement); });
+  }
+  var queued = false;
+  function queue() {
+    if (queued) return;
+    queued = true;
+    W.requestAnimationFrame(function () { queued = false; scan(); });
+  }
+  new W.MutationObserver(function (records) {
+    for (var i = 0; i < records.length; i++) {
+      var t = records[i].target;
+      if (!(t.closest && t.closest('.js-plotly-plot'))) { queue(); return; }
+    }
+  }).observe(D.body, {childList: true, subtree: true});
+  D.documentElement.classList.add('sa-io');
+  scan();
+})();
+</script>"""
+if 'unsafe_allow_javascript' in inspect.signature(st.html).parameters:
+    st.html(SCROLL_GAUGES_JS % 'window', unsafe_allow_javascript=True)
+else:   # older Streamlit: a zero-height component iframe that runs the script against the app page
+    import streamlit.components.v1 as components
+    components.html(SCROLL_GAUGES_JS % 'window.parent', height=0)
 
 
 SKELETON_HTML = (
