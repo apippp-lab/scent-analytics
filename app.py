@@ -376,10 +376,13 @@ code {{ color:var(--gold); background:var(--glass-chip); }}
 .sa-step:nth-child(5) .sa-step-card, .sa-fam-card:nth-child(5) {{ animation-delay:200ms; }}
 .sa-step:nth-child(n+6) .sa-step-card, .sa-fam-card:nth-child(n+6) {{ animation-delay:250ms; }}
 
-/* Match % gauge: ring draws and number counts up from 0, starting as its card lands */
-.sa-ring .sa-arc {{ animation:sa-arc .6s var(--ease) backwards; animation-delay:calc(min(var(--i, 0), 9) * var(--stagger) + 120ms); }}
+/* Match % gauge: ring draws and number counts up from 0, starting as its card lands.
+   A gentler ease-out than --ease, so the whole numbers tick up evenly (at most +3 or +4 a frame)
+   instead of racing at the start and stalling on the last few digits. Ring and number share it. */
+.sa-ring {{ --count-ease:cubic-bezier(.5,1,.89,1); }}
+.sa-ring .sa-arc {{ animation:sa-arc .8s var(--count-ease) backwards; animation-delay:calc(min(var(--i, 0), 9) * var(--stagger) + 120ms); }}
 .sa-ring .sa-num {{ font-style:normal; font-size:0; --n:var(--to); counter-reset:n var(--n);
-                   animation:sa-count .6s var(--ease) backwards; animation-delay:calc(min(var(--i, 0), 9) * var(--stagger) + 120ms); }}
+                   animation:sa-count .8s var(--count-ease) backwards; animation-delay:calc(min(var(--i, 0), 9) * var(--stagger) + 120ms); }}
 .sa-ring .sa-num::before {{ content:counter(n); content:counter(n) / ""; font-size:15px; }}
 
 /* Note pills: soft glow on hover */
