@@ -969,7 +969,8 @@ def radar_svg(vals, color, size=132, ghost=None, calm=False):
           f'<polygon class="sa-radar-shape" points="{poly(vals)}" fill="url(#{u}g)"/>')
     g += ''.join(f'<circle class="sa-radar-pt" style="--k:{i}" cx="{x:.1f}" cy="{y:.1f}" r="2.6" fill="{color}" '
                  f'stroke="{BG}" stroke-width="1.2"/>' for i, (x, y) in enumerate(pt(v, i) for i, v in enumerate(vals)))
-    return (f'<svg class="sa-radar{' calm' if calm else ''}" width="{size}" height="{size}" viewBox="0 0 {size} {size}" '
+    cls = 'sa-radar calm' if calm else 'sa-radar'
+    return (f'<svg class="{cls}" width="{size}" height="{size}" viewBox="0 0 {size} {size}" '
             f'style="display:block;margin:0 auto;max-width:100%">{g}</svg>')
 
 
