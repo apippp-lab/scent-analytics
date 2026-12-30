@@ -503,6 +503,23 @@ code {{ color:var(--gold); background:var(--glass-chip); }}
 .sa-radar {{ --rx:7deg; --ry:0deg; transform:perspective(640px) rotateX(var(--rx)) rotateY(var(--ry));
             transition:transform .4s var(--ease); }}
 
+/* Accord wheel (brand profile): a glass dome built from flat gradients. The disc is an .sa-radar, so it
+   gets the same tilt, and its .sa-radar-shape body is what the scroll script watches; the labels are a
+   separate, untilted layer so the text stays crisp. Plays once: body, slices from the centre, then glow. */
+.sa-wheel {{ position:relative; width:100%; max-width:430px; margin:0 auto; }}
+.sa-wheel svg {{ display:block; width:100%; height:auto; overflow:visible; }}
+.sa-wheel .sa-radar {{ transform:perspective(1100px) rotateX(var(--rx)) rotateY(var(--ry)); }}
+.sa-wheel-labels {{ position:absolute; inset:0; pointer-events:none; }}
+.sa-wheel-labels text {{ font-family:var(--f-body); font-size:13px; font-weight:600; fill:var(--ink); }}
+.sa-wheel-labels .pct {{ font-size:12.5px; font-weight:500; fill:var(--gold); font-variant-numeric:tabular-nums; }}
+.sa-wheel-cap {{ text-align:center; font-size:12px; line-height:1.5; color:var(--faint); }}
+@keyframes sa-slice {{ from {{ opacity:0; transform:rotate(-40deg) scale(0) }} to {{ opacity:1; transform:none }} }}
+.sa-wheel .sa-radar-shape {{ animation-duration:.35s; animation-delay:0ms; }}
+.sa-slice {{ transform-box:view-box; transform-origin:50% 50%; animation:sa-slice .42s var(--ease) backwards;
+            animation-delay:calc(60ms + var(--k, 0) * 25ms); }}
+.sa-wheel-glow {{ animation:sa-fade .35s ease-out backwards; animation-delay:320ms; }}
+.sa-wheel-labels g {{ animation:sa-fade .3s ease-out backwards; animation-delay:calc(260ms + var(--k, 0) * 25ms); }}
+
 /* Bars: family share bars fill from 0 to their value, after their card lands */
 @keyframes sa-bar {{ from {{ clip-path:inset(0 100% 0 0) }} to {{ clip-path:inset(0 0 0 0) }} }}
 .sa-share i {{ animation:sa-bar .6s var(--ease) backwards; animation-delay:calc(var(--d, 0ms) + 120ms); }}
@@ -527,6 +544,8 @@ code {{ color:var(--gold); background:var(--glass-chip); }}
 .sa-io :is(.sa-ring .sa-arc, .sa-ring .sa-num, .sa-radar-shape, .sa-radar-pt, .sa-share i) {{ animation-play-state:paused; }}
 .sa-io :is(.sa-ring[data-seen] .sa-arc, .sa-ring[data-seen] .sa-num, svg[data-seen] .sa-radar-shape, svg[data-seen] .sa-radar-pt,
            .sa-share[data-seen] i) {{ animation-play-state:running; }}
+.sa-io .sa-wheel :is(.sa-slice, .sa-wheel-glow, .sa-wheel-labels g) {{ animation-play-state:paused; }}
+.sa-io .sa-wheel:has(svg[data-seen]) :is(.sa-slice, .sa-wheel-glow, .sa-wheel-labels g) {{ animation-play-state:running; }}
 /* The script's own element takes no space */
 [data-testid="stElementContainer"]:has(.sa-js) {{ display:none; }}
 
@@ -879,6 +898,14 @@ def accord_tables():
     return P, note_P
 
 
+def accord_shares(rows):
+    """[(accord group, share)] for a set of fragrances, largest first: of all the main accords
+    listed on them, the fraction in each of the six groups. Unweighted, and sums to 1. The few accords that
+    belong to no group (e.g. vodka, under 0.1% of listings) are left out, as on the radar."""
+    groups = pd.Series([ACCORD_TO_AXIS[a] for lst in df.loc[rows, 'Accords'] for a in lst if a in ACCORD_TO_AXIS])
+    return list(groups.value_counts(normalize=True).items())
+
+
 def notes_radar(q):
     """
     Implied radar for a note query. Averaging over thousands of fragrances pulls every
@@ -975,6 +1002,101 @@ def radar_svg(vals, color, size=132, ghost=None):
             f'style="display:block;margin:0 auto;max-width:100%">{g}</svg>')
 
 
+def whole_percents(shares):
+    """Whole-number labels that still add up to 100 (largest remainder); a tiny share reads '<1%'."""
+    raw = [s * 100 for s in shares]
+    out = [int(r) for r in raw]
+    for k in sorted(range(len(raw)), key=lambda k: out[k] - raw[k])[:round(sum(raw)) - sum(out)]:
+        out[k] += 1
+    return [f'{v}%' if v else '<1%' for v in out]
+
+
+def accord_wheel(shares, caption):
+    """Glass-dome wheel with one slice per (accord group, share), clockwise from the top.
+    The slice angles are the shares themselves; everything else is shading."""
+    W, H, R = 360, 320, 116
+    cx, cy = W / 2, H / 2
+    u = 'aw' + hashlib.md5(repr(shares).encode()).hexdigest()[:8]
+    pcts = whole_percents([s for _, s in shares])
+
+    def pt(a, r):
+        return cx + math.sin(a) * r, cy - math.cos(a) * r
+
+    def radial(name, stops, x=cx, y=cy, r=R):
+        return (f'<radialGradient id="{u}{name}" gradientUnits="userSpaceOnUse" cx="{x:.1f}" cy="{y:.1f}" r="{r:.1f}">'
+                + ''.join(f'<stop offset="{o}" stop-color="{c}" stop-opacity="{a}"/>' for o, c, a in stops)
+                + '</radialGradient>')
+
+    def linear(name, stops):
+        return (f'<linearGradient id="{u}{name}" x1="0" y1="0" x2="0" y2="1">'
+                + ''.join(f'<stop offset="{o}" stop-color="{c}" stop-opacity="{a}"/>' for o, c, a in stops)
+                + '</linearGradient>')
+
+    def disc(r, fill, y=cy, extra=''):
+        return f'<circle cx="{cx}" cy="{y}" r="{r}" fill="{fill}" {extra}/>'
+
+    defs = (radial('glow', [(0, GOLD, 0), (.74, GOLD, 0), (.78, '#ffe3a8', .42), (.86, GOLD, .15), (1, GOLD, 0)], r=R + 38)
+            + radial('drop', [(0, '#000', .75), (.72, '#000', .6), (1, '#000', 0)], y=cy + 18, r=R + 24)
+            + radial('dome', [(0, '#000', 0), (.62, '#000', .04), (.86, '#000', .3), (1, '#000', .62)], y=cy - 14, r=R + 10)
+            + radial('hub', [(0, '#5a4a3a', 1), (.6, '#2a211b', 1), (1, '#120e0c', 1)], x=cx - 5, y=cy - 8, r=24)
+            + radial('low', [(0, '#ffe9c4', .34), (1, '#ffe9c4', 0)], y=cy + R * .9, r=R * .62)
+            + linear('rim', [(0, '#fff1d2', .95), (.35, GOLD, .75), (.7, '#6d5432', .7), (1, '#e9c98a', .7)])
+            + linear('edge', [(0, '#4a3b2c', 1), (1, '#0c0908', 1)])
+            + linear('gloss', [(0, '#fff', .5), (.55, '#fff', .1), (1, '#fff', 0)]))
+
+    slices, labels, a0 = '', [], 0.0
+    for k, ((name, share), pct) in enumerate(zip(shares, pcts)):
+        a1, col = a0 + share * 2 * math.pi, AXIS_COLORS[name]
+        defs += radial(f's{k}', [(0, _mix(col, '#ffffff', .42), 1), (.45, col, 1), (1, _mix(col, '#1a0f0a', .38), 1)], y=cy - 10)
+        if share > .9999:
+            shape = f'<circle cx="{cx}" cy="{cy}" r="{R}"'
+        else:
+            (x0, y0), (x1, y1) = pt(a0, R), pt(a1, R)
+            shape = (f'<path d="M{cx},{cy} L{x0:.2f},{y0:.2f} A{R},{R} 0 {int(share > .5)} 1 {x1:.2f},{y1:.2f} Z" '
+                     f'stroke="#1a130f" stroke-width="1.6" stroke-linejoin="round"')
+        slices += f'<g class="sa-slice" style="--k:{k}">{shape} fill="url(#{u}s{k})"/></g>'
+        mid = (a0 + a1) / 2
+        labels.append(dict(k=k, name=name, pct=pct, a=mid, right=math.sin(mid) >= 0, y=pt(mid, R + 24)[1]))
+        a0 = a1
+
+    # Labels sit just outside the rim; on each side they are pushed apart until none overlap
+    gap, top, bottom, text = 35, 20, H - 20, ''
+    for side in (True, False):
+        col = sorted((l for l in labels if l['right'] == side), key=lambda l: l['y'])
+        for i, l in enumerate(col):
+            l['y'] = max(l['y'], col[i - 1]['y'] + gap if i else top)
+        for i, l in reversed(list(enumerate(col))):
+            l['y'] = min(l['y'], col[i + 1]['y'] - gap if i + 1 < len(col) else bottom)
+        for l in col:
+            sign, dy = (1 if side else -1), l['y'] - cy
+            clear = R + 14                                      # keep both text lines outside this radius
+            near = max(0, abs(dy) - 15)
+            x = cx + sign * max(math.sqrt(max(clear ** 2 - near ** 2, 0)), abs(math.sin(l['a'])) * (R + 18), 10)
+            (rx, ry), anchor = pt(l['a'], R + 5), 'start' if side else 'end'
+            text += (f'<g style="--k:{l["k"]}"><line x1="{rx:.1f}" y1="{ry:.1f}" x2="{x - sign * 3:.1f}" y2="{l["y"]:.1f}" '
+                     f'stroke="{AXIS_COLORS[l["name"]]}" stroke-width="1.4" stroke-linecap="round"/>'
+                     f'<text x="{x:.1f}" y="{l["y"] - 3:.1f}" text-anchor="{anchor}">{esc(l["name"])}</text>'
+                     f'<text class="pct" x="{x:.1f}" y="{l["y"] + 13:.1f}" text-anchor="{anchor}">{esc(l["pct"])}</text></g>')
+
+    box = f'viewBox="0 0 {W} {H}"'
+    summary = ', '.join(f'{name} {pct}' for (name, _), pct in zip(shares, pcts))
+    return f"""
+    <div class="sa-wheel" role="img" aria-label="Accord wheel: {esc(summary)}">
+      <svg class="sa-radar" {box} aria-hidden="true"><defs>{defs}</defs>
+        <g class="sa-wheel-glow">{disc(R + 38, f'url(#{u}glow)')}</g>
+        <g class="sa-radar-shape">{disc(R + 24, f'url(#{u}drop)', cy + 18)}{disc(R + 5, f'url(#{u}edge)', cy + 7)}
+          {disc(R + 5, '#1a130f')}</g>
+        {slices}
+        <g class="sa-wheel-glow">{disc(R, f'url(#{u}dome)')}{disc(R, f'url(#{u}low)')}
+          {disc(17, f'url(#{u}hub)', extra=f'stroke="url(#{u}rim)" stroke-width="1.5"')}
+          <ellipse cx="{cx}" cy="{cy - R * .5:.1f}" rx="{R * .74:.1f}" ry="{R * .43:.1f}" fill="url(#{u}gloss)"/></g>
+        <g class="sa-radar-shape">{disc(R + 3, 'none', extra=f'stroke="url(#{u}rim)" stroke-width="3.5"')}</g>
+      </svg>
+      <svg class="sa-wheel-labels" {box} aria-hidden="true">{text}</svg>
+    </div>
+    <div class="sa-wheel-cap">{esc(caption)}</div>"""
+
+
 def ring_svg(p, size=64):
     r = size / 2 - 5
     circ = 2 * math.pi * r
@@ -1045,9 +1167,10 @@ def selection_card(i):
     </div>""")
 
 
-def query_card(eyebrow, title, meta, radar_vals, tiers, footer_label, footer_items, family=None):
+def query_card(eyebrow, title, meta, tiers, footer_label, footer_items, family=None, radar_vals=None, wheel=''):
     """Summary card for a query that isn't one fragrance (chosen notes or a brand profile).
-    Uses the same layout and classes as selection_card."""
+    Uses the same layout and classes as selection_card, with either a radar beside the title
+    or an accord wheel below it."""
     tiers_html = ''.join(
         f'<div class="sa-tier"><div><b>{esc(name)}</b><small>{esc(sub)}</small></div>'
         f'{chips([n.title() for n in notes])}</div>'
@@ -1064,9 +1187,10 @@ def query_card(eyebrow, title, meta, radar_vals, tiers, footer_label, footer_ite
           <div class="sa-sel-name">{esc(title)}</div>
           <div class="sa-meta">{meta}</div>
         </div>
-        {radar_svg(radar_vals, fam_color(family) if family else GOLD)}
+        {radar_svg(radar_vals, fam_color(family) if family else GOLD) if radar_vals else ''}
       </div>
       {f'<div>{fam_tag(family)}</div>' if family else ''}
+      {f'<div>{wheel}</div>' if wheel else ''}
       <div>{tiers_html}</div>
       {footer}
     </div>""")
@@ -1739,7 +1863,8 @@ elif page == FIND_YOUR_SCENT:
                 f'<span class="sa-tag">Mostly {esc(top_gender.title())}</span>'
                 f'<span class="sa-tag gold">★ {sub["Rating"].mean():.2f}</span>')
         card_args = dict(eyebrow='Brand profile', title=brand, meta=meta,
-                         radar_vals=accord_tables()[0][rows].mean(axis=0).tolist(),
+                         wheel=accord_wheel(accord_shares(rows), 'Share of the main accords listed on its '
+                                            f'{len(rows)} fragrance{"s" if len(rows) > 1 else ""}, by group'),
                          tiers=[('Signature', 'most typical first', signature)],
                          footer_label="Most common accords across the brand",
                          footer_items=[a.title() for a in accs], family=top_family)
