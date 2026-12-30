@@ -8,6 +8,7 @@ Features:
   3. Scent Map        — interactive 2D UMAP visualisation of all 24,063 fragrances
 """
 
+import hashlib
 import html
 import inspect
 import math
@@ -385,12 +386,43 @@ code {{ color:var(--gold); background:var(--glass-chip); }}
 .sa-chip:not(.dim):hover {{ border-color:var(--gold-line); color:var(--ink); box-shadow:0 0 14px -2px rgba(217,180,108,.28); }}
 .sa-chip.shared:hover {{ background:rgba(217,180,108,.22); color:#f3d79c; }}
 
+/* Generated scent visual: card toggle + detail panel */
+.sa-match .sa-visual {{ margin-top:2px; }}
+.sa-match .sa-visual summary {{
+  display:inline-flex; align-items:center; gap:8px; cursor:pointer; list-style:none; user-select:none;
+  font-size:12px; font-weight:500; color:var(--muted); padding:5px 12px 5px 6px; border-radius:999px;
+  border:1px solid var(--edge); background:var(--glass-chip);
+  transition:color .18s var(--ease), border-color .18s var(--ease), background .18s var(--ease);
+}}
+.sa-match .sa-visual summary::-webkit-details-marker {{ display:none; }}
+.sa-match .sa-visual summary:hover, .sa-match .sa-visual[open] summary {{ color:var(--gold); border-color:var(--gold-line); }}
+.sa-match .sa-visual[open] summary {{ background:var(--gold-soft); }}
+.sa-match .sa-visual summary:focus-visible {{ outline:2px solid var(--gold); outline-offset:2px; }}
+.sa-swatch {{ display:inline-flex; }}
+.sa-swatch i {{ width:14px; height:14px; border-radius:50%; border:1.5px solid rgba(20,16,13,.9); margin-left:-5px; }}
+.sa-swatch i:first-child {{ margin-left:0; }}
+.sa-match .sa-visual .sa-vis {{ margin-top:12px; padding:16px; border-radius:var(--r-md); background:rgba(255,240,220,.03); border:1px solid var(--edge); }}
+.sa-vis {{ display:grid; grid-template-columns:minmax(160px,220px) minmax(0,1fr); gap:22px; align-items:start; }}
+.sa-vis-art .sa-vis-svg {{ display:block; width:100%; height:auto; border-radius:18px; box-shadow:var(--shadow); }}
+.sa-vis-info {{ display:flex; flex-direction:column; gap:14px; min-width:0; }}
+.sa-vis-name {{ font-family:var(--f-display); font-style:italic; font-weight:500; font-size:30px; line-height:1.05; color:var(--ink); margin-top:-6px; }}
+.sa-vis-info .sa-meta {{ margin-top:-4px; }}
+.sa-chip.sa-acc {{ gap:7px; }}
+.sa-vis-label {{ font-size:10.5px; letter-spacing:.14em; text-transform:uppercase; color:var(--faint); font-weight:600; }}
+.sa-vis-note {{ font-size:11.5px; color:var(--faint); }}
+/* Inside a result card the panel is narrower: smaller picture, smaller name */
+.sa-match .sa-vis {{ grid-template-columns:132px minmax(0,1fr); gap:16px; }}
+.sa-match .sa-vis-name {{ font-size:23px; margin-top:-4px; }}
+.sa-match .sa-vis .sa-tier {{ grid-template-columns:52px minmax(0,1fr); gap:10px; }}
+@media (max-width:760px) {{ .sa-vis {{ grid-template-columns:minmax(0,1fr); }} .sa-vis-art {{ max-width:240px; }} }}
+
 /* Smooth expand / collapse (Search settings, layer panel, note breakdown); instant where unsupported */
-[data-testid="stExpander"] details::details-content, .sa-match .sa-why::details-content {{
+[data-testid="stExpander"] details::details-content, .sa-match .sa-why::details-content, .sa-match .sa-visual::details-content {{
   block-size:0; overflow:clip;
   transition:block-size .26s var(--ease), content-visibility .26s var(--ease) allow-discrete;
 }}
-[data-testid="stExpander"] details[open]::details-content, .sa-match .sa-why[open]::details-content {{ block-size:auto; }}
+[data-testid="stExpander"] details[open]::details-content, .sa-match .sa-why[open]::details-content,
+.sa-match .sa-visual[open]::details-content {{ block-size:auto; }}
 
 /* Loading: skeleton cards while a search computes, and a shimmer over results that are being replaced */
 .sa-skel {{ display:grid; grid-template-columns:minmax(0,5fr) minmax(0,6fr); gap:2rem; }}
@@ -454,13 +486,12 @@ def render(markup):
     st.markdown(''.join(line.strip() for line in markup.splitlines()), unsafe_allow_html=True)
 
 
-def show_chart(fig):
+def show_chart(fig, **kwargs):
     """Full-width Plotly chart; `width='stretch'` replaced use_container_width in Streamlit 1.46."""
     major, minor = (int(x) for x in st.__version__.split('.')[:2])
     if (major, minor) >= (1, 46):
-        st.plotly_chart(fig, width='stretch')
-    else:
-        st.plotly_chart(fig, use_container_width=True)
+        return st.plotly_chart(fig, width='stretch', **kwargs)
+    return st.plotly_chart(fig, use_container_width=True, **kwargs)
 
 
 def esc(text):
@@ -912,6 +943,155 @@ def why_this_match(q_notes, i, kind='pick'):
             f'<details class="sa-why"><summary>Note breakdown</summary><div class="sa-why-body">{rows}</div></details>')
 
 
+# ─────────────────────────────────────────────
+# GENERATED SCENT VISUAL
+# A perfume bottle on a gradient coloured by the fragrance's top Main Accords.
+# Built locally as SVG: no photos, no external images. Colours come only from the
+# accords; a stable hash of the name picks the bottle shape and gradient angle so
+# fragrances with the same accords still look different, and each always looks the same.
+# ─────────────────────────────────────────────
+ACCORD_COLORS = {
+    # woody / earthy
+    'woody': '#9a6a43', 'earthy': '#7d5f3f', 'mossy': '#6f7b4a', 'oud': '#6a412c', 'patchouli': '#7f5537',
+    'leather': '#7a4c33', 'smoky': '#7a706a', 'tobacco': '#8e5b33', 'whiskey': '#a8682c', 'cannabis': '#5f7d4a',
+    # floral
+    'floral': '#e391b0', 'white floral': '#f2c6d6', 'rose': '#d9667f', 'yellow floral': '#e9c46a',
+    'iris': '#a99bd6', 'violet': '#8e7cc3', 'tuberose': '#f0cfdc', 'powdery': '#dcc3dc', 'aldehydic': '#e6e2f0',
+    # citrus / fresh
+    'citrus': '#f2d14b', 'fresh': '#7fd1c7', 'aquatic': '#4fb3c8', 'marine': '#3d8fb2', 'ozonic': '#a8d8e8',
+    'green': '#6fbf73', 'herbal': '#8fae6b', 'aromatic': '#94ae8f', 'lavender': '#9d90d8', 'salty': '#b6ccd4',
+    'mineral': '#9aa6ad', 'metallic': '#a7adb3', 'camphor': '#a9d3c2', 'conifer': '#4f7f5a', 'anis': '#c9c48f',
+    'soapy': '#cfe3e8',
+    # sweet / gourmand
+    'sweet': '#e8a85c', 'vanilla': '#e9c08a', 'caramel': '#c98a4b', 'honey': '#e0a83a', 'gourmand': '#d29a5a',
+    'almond': '#e6cfa5', 'coconut': '#efe4cf', 'cacao': '#6e4532', 'chocolate': '#6b4230', 'coffee': '#5e3d29',
+    'nutty': '#b08a5a', 'lactonic': '#efe5d2', 'creamy': '#ecdcc0', 'rum': '#9a5a2e', 'beeswax': '#d9b45a',
+    # spicy / warm
+    'warm spicy': '#c4513b', 'fresh spicy': '#d9774a', 'soft spicy': '#d98b6a', 'spicy': '#c4513b',
+    'cinnamon': '#b5562d', 'amber': '#d98c3a', 'balsamic': '#a8642f', 'musky': '#a596ab', 'animalic': '#8c6b5c',
+    'oriental': '#b8603a',
+    # fruity
+    'fruity': '#d6457a', 'tropical': '#f29e4c', 'cherry': '#b8274a', 'champagne': '#ead9a4', 'wine': '#7e2440',
+}
+# Accords not listed above take the colour of their radar axis
+AXIS_COLORS = {'Fresh': '#7fd1c7', 'Floral': '#e391b0', 'Fruity': '#d6457a',
+               'Sweet': '#e8a85c', 'Woody': '#9a6a43', 'Warm': '#c4513b'}
+BOTTLES = {
+    # body path, neck (x, y, w, h), cap (x, y, w, h, rx), body top & bottom (for the liquid)
+    'round':  ('M120,112 C176,112 196,152 196,196 C196,246 162,272 120,272 C78,272 44,246 44,196 C44,152 64,112 120,112 Z',
+               (106, 90, 28, 26), (96, 54, 48, 40, 9), 112, 272),
+    'tall':   ('M88,106 H152 Q170,106 170,124 V256 Q170,274 152,274 H88 Q70,274 70,256 V124 Q70,106 88,106 Z',
+               (108, 86, 24, 24), (98, 46, 44, 42, 6), 106, 274),
+    'facet':  ('M82,112 H158 L188,150 V238 L158,274 H82 L52,238 V150 Z',
+               (106, 92, 28, 22), (100, 52, 40, 42, 4), 112, 274),
+    'squat':  ('M84,140 H156 Q190,140 190,174 V240 Q190,274 156,274 H84 Q50,274 50,240 V174 Q50,140 84,140 Z',
+               (104, 118, 32, 26), (90, 78, 60, 42, 14), 140, 274),
+}
+
+
+def accord_color(accord):
+    return ACCORD_COLORS.get(accord) or AXIS_COLORS.get(ACCORD_TO_AXIS.get(accord), GOLD)
+
+
+def _seed(i):
+    return int(hashlib.md5(df.at[i, 'Label'].encode('utf-8')).hexdigest(), 16)
+
+
+def _mix(c, other, t):
+    """Blend hex colour c toward other by t (0..1)."""
+    a = [int(c[k:k + 2], 16) for k in (1, 3, 5)]
+    b = [int(other[k:k + 2], 16) for k in (1, 3, 5)]
+    return '#' + ''.join(f'{round(x + (y - x) * t):02x}' for x, y in zip(a, b))
+
+
+def scent_visual_svg(i, uid, width=240):
+    """The generated visual for fragrance i. `uid` keeps SVG ids unique when several are on one page."""
+    accords = df.at[i, 'Accords'][:3] or ['woody']
+    cols = [accord_color(a) for a in accords]
+    while len(cols) < 3:
+        cols.append(_mix(cols[-1], '#13100e', .35))
+    seed = _seed(i)
+    shape = list(BOTTLES)[seed % 4]
+    body, (nx, ny, nw, nh), (cx, cy, cw, ch, crx), top, bottom = BOTTLES[shape]
+    angle = seed // 4 % 360
+    level = top + (bottom - top) * (0.22 + (seed // 1440 % 30) / 100)        # liquid fills 48–78%
+    gold_cap = seed // 43200 % 3 != 0
+    g = f'sv{uid}'
+    bokeh = ''.join(
+        f'<circle cx="{(seed >> (8 * k)) % 240}" cy="{(seed >> (8 * k + 4)) % 300}" r="{18 + (seed >> (6 * k)) % 30}" '
+        f'fill="{cols[k % 3]}" opacity=".22"/>' for k in range(6))
+    cap_fill = f'url(#{g}cap)' if gold_cap else 'rgba(20,16,13,.85)'
+    return f"""<svg class="sa-vis-svg" width="{width}" height="{width * 1.25:.0f}" viewBox="0 0 240 300" role="img"
+      aria-label="Generated scent visual from its main accords: {esc(', '.join(accords))}">
+      <defs>
+        <linearGradient id="{g}bg" gradientTransform="rotate({angle} .5 .5)">
+          <stop offset="0" stop-color="{_mix(cols[0], '#13100e', .45)}"/>
+          <stop offset=".55" stop-color="{_mix(cols[1], '#13100e', .55)}"/>
+          <stop offset="1" stop-color="{_mix(cols[2], '#13100e', .62)}"/>
+        </linearGradient>
+        <radialGradient id="{g}glow" cx=".5" cy=".62" r=".5">
+          <stop offset="0" stop-color="{cols[0]}" stop-opacity=".55"/><stop offset="1" stop-color="{cols[0]}" stop-opacity="0"/>
+        </radialGradient>
+        <linearGradient id="{g}liq" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="{cols[0]}" stop-opacity=".92"/><stop offset="1" stop-color="{cols[1]}" stop-opacity=".95"/>
+        </linearGradient>
+        <linearGradient id="{g}cap" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stop-color="#f3d79c"/><stop offset=".5" stop-color="#d9b46c"/><stop offset="1" stop-color="#8a6f40"/>
+        </linearGradient>
+        <filter id="{g}soft" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="14"/></filter>
+        <clipPath id="{g}body"><path d="{body}"/></clipPath>
+      </defs>
+      <rect width="240" height="300" fill="url(#{g}bg)"/>
+      <g filter="url(#{g}soft)">{bokeh}</g>
+      <rect width="240" height="300" fill="url(#{g}glow)"/>
+      <ellipse cx="120" cy="{bottom + 10}" rx="78" ry="9" fill="#000" opacity=".35"/>
+      <rect x="{nx}" y="{ny}" width="{nw}" height="{nh}" rx="3" fill="rgba(255,248,235,.18)" stroke="rgba(255,248,235,.45)"/>
+      <rect x="{cx}" y="{cy}" width="{cw}" height="{ch}" rx="{crx}" fill="{cap_fill}" stroke="rgba(255,240,215,.35)"/>
+      <path d="{body}" fill="rgba(255,248,235,.08)"/>
+      <rect x="0" y="{level:.0f}" width="240" height="300" fill="url(#{g}liq)" clip-path="url(#{g}body)"/>
+      <line x1="40" y1="{level:.0f}" x2="200" y2="{level:.0f}" stroke="rgba(255,250,240,.45)" stroke-width="1.2" clip-path="url(#{g}body)"/>
+      <path d="{body}" fill="none" stroke="rgba(255,248,235,.55)" stroke-width="1.6"/>
+      <path d="M{nx - 18},{top + 26} q-10,40 -4,96" fill="none" stroke="rgba(255,255,255,.35)" stroke-width="5" stroke-linecap="round" clip-path="url(#{g}body)"/>
+      <rect x="0.5" y="0.5" width="239" height="299" rx="18" fill="none" stroke="rgba(255,240,220,.10)"/>
+    </svg>"""
+
+
+def scent_detail_html(i, uid):
+    """Detail panel: generated visual beside the fragrance's name, rating, accords and notes."""
+    row = df.loc[i]
+    year = '' if pd.isna(row['Year']) else f'<span class="sa-tag">{row["Year"]}</span>'
+    accord_pills = ''.join(
+        f'<span class="sa-chip sa-acc"><i class="sa-dot" style="background:{accord_color(a)}"></i>{esc(a.title())}</span>'
+        for a in row['Accords'])
+    tiers = ''.join(
+        f'<div class="sa-tier"><div><b>{name}</b><small>{sub}</small></div>'
+        + (chips([n.title() for n in split_notes(row[col])]) if split_notes(row[col]) else '<span class="sa-chip dim">Not listed</span>')
+        + '</div>'
+        for name, sub, col in [('Top', 'first 15 min', 'Top Notes'), ('Heart', '2–4 hours', 'Middle Notes'),
+                               ('Base', 'drydown', 'Base Notes')])
+    return f"""<div class="sa-vis">
+      <div class="sa-vis-art">{scent_visual_svg(i, uid)}</div>
+      <div class="sa-vis-info">
+        <div class="sa-sel-brand">{esc(row['Brand'])}</div>
+        <div class="sa-vis-name">{esc(row['Perfume Name'])}</div>
+        <div class="sa-meta"><span class="sa-tag">{esc(row['Gender'].title())}</span>{year}
+          <span class="sa-tag gold">★ {row['Rating']:.2f}</span>
+          <span class="sa-m-why">{row['Rating Count']:,} ratings</span></div>
+        <div style="display:flex;flex-direction:column;gap:7px">
+          <span class="sa-vis-label">Main accords</span><div class="sa-chips">{accord_pills}</div></div>
+        <div>{tiers}</div>
+        <div class="sa-vis-note">Generated from its main accords, not a photo of the bottle.</div>
+      </div>
+    </div>"""
+
+
+def scent_visual_toggle(i, uid):
+    """Collapsed 'View scent visual' control for a result card (opens in the browser, no rerun)."""
+    swatch = ''.join(f'<i style="background:{accord_color(a)}"></i>' for a in (df.at[i, 'Accords'][:3] or ['woody']))
+    return (f'<details class="sa-visual"><summary><span class="sa-swatch">{swatch}</span>View scent visual</summary>'
+            f'{scent_detail_html(i, uid)}</details>')
+
+
 def match_card(r, n_query_notes, top=False, q_notes=None, kind='pick'):
     pct = int(round(r['Combined'] * 100))
     shared = [n.title() for n in r['Shared Notes'].split(', ')] if r['Shared Count'] else []
@@ -934,6 +1114,7 @@ def match_card(r, n_query_notes, top=False, q_notes=None, kind='pick'):
         </div>
         {shared_html}
         {why_this_match(q_notes, r['idx'], kind) if q_notes is not None else ''}
+        {scent_visual_toggle(r['idx'], f"c{r['idx']}")}
       </div>
     </div>""")
 
@@ -988,7 +1169,7 @@ def build_scent_map(highlight_idx=None, sample_n=5000, mask=None, color_by='fami
         fig.add_trace(go.Scattergl(
             x=fs['UMAP_X'], y=fs['UMAP_Y'], mode='markers', name=f'{name} ({len(fs):,})',
             marker=dict(color=color, size=4, opacity=.7, line=dict(width=0)),
-            text=hover, hovertemplate='%{text}<extra></extra>'))
+            text=hover, hovertemplate='%{text}<extra></extra>', customdata=fs.index))
 
     if path_idx:
         p = df.loc[path_idx]
@@ -1002,8 +1183,8 @@ def build_scent_map(highlight_idx=None, sample_n=5000, mask=None, color_by='fami
             x=hi['UMAP_X'], y=hi['UMAP_Y'], mode='markers+text', name='Selected',
             marker=dict(color=BG, size=13, symbol='circle', line=dict(color=GOLD, width=2)),
             text=labels, textposition='top center', textfont=dict(color=GOLD, size=11),
-            customdata=hi['Perfume Name'] + ' · ' + hi['Brand'],
-            hovertemplate='<b>%{customdata}</b><extra></extra>'))
+            customdata=hi.index, hovertext=hi['Perfume Name'] + ' · ' + hi['Brand'],
+            hovertemplate='<b>%{hovertext}</b><extra></extra>'))
     return base_layout(fig, height)
 
 # ─────────────────────────────────────────────
@@ -1209,7 +1390,16 @@ elif page == SCENT_MAP:
                                   sample_n=sample_n, mask=mask,
                                   color_by='dbscan' if color_by.startswith('DBSCAN') else 'family',
                                   height=620)
-        show_chart(fig_map)
+        # Click selection makes Streamlit default the drag to pan; keep box-zoom as before
+        fig_map.update_layout(dragmode='zoom')
+        event = show_chart(fig_map, key='scent_map', on_select='rerun', selection_mode='points')
+        picked = [pt['customdata'] for pt in event.selection.get('points', []) if isinstance(pt.get('customdata'), int)]
+        if picked:
+            render(f'<div class="sa-section" style="margin-top:14px"><h3>Scent visual</h3>'
+                   f'<span>Click another dot to switch, or double-click the map to clear</span></div>')
+            render(f'<div class="sa-card">{scent_detail_html(picked[0], f"m{picked[0]}")}</div>')
+        else:
+            st.caption('Click any dot to see its generated scent visual.')
 
     render('<div class="sa-section" style="margin-top:12px"><h3>Scent families</h3>'
            '<span>8 K-Means clusters over the note feature matrix</span></div>')
