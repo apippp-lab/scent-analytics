@@ -182,7 +182,8 @@ code {{ color:var(--gold); background:var(--glass-chip); }}
   {NAV_SLOT} {{ left:var(--nav-x); top:88px; width:fit-content !important; }}
   {NAV} {{ flex-direction:column; width:var(--nav-w); transition:width var(--nav-t) ease; }}
   {NAV} > * {{ flex:none; width:100%; }}
-  {NAV} label {{ height:46px; }}
+  {NAV} label {{ height:46px; padding-right:8px; }}
+  {NAV} label p {{ font-size:15px; }}
   {NAV}::before {{ inset:8px 8px auto; height:46px; transform:translateY(calc(var(--i) * (100% + var(--nav-gap)))); }}
   {NAV} label p strong {{ margin-right:9px; }}
   {NAV} label p em {{
