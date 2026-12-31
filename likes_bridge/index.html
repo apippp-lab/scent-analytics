@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>Likes bridge</title>
+<!-- Invisible Streamlit component. It runs once per tab and does the browser-side work for app.py:
+     - like/save hearts: any <button data-like="ID"> in the app. Likes live in this browser's localStorage.
+     - "See matches": any <button data-open="ID"> asks the app to open that fragrance in the Dupe Finder.
+     - Discover rows: Prev/Next buttons and left/right arrow keys for any [data-row] scroller.
+     It sends the app {likes: [ids, oldest first], open: {id, n}}. It loads nothing and contacts no other site. -->
+<script>
+(function () {
+  var KEY = 'sa-likes-v1';
+  var W = window.parent, D = W.document;
+  if (W.__saLikesOff) W.__saLikesOff();          // a remount replaces the previous instance
+  var likes = [], open = null;
+
+  /* ── Storage: falls back to memory for this tab if localStorage is blocked, full or corrupted ── */
+  function clean(list) {
+    return Array.isArray(list) ? list.filter(function (v, k) {
+      return Number.isInteger(v) && v >= 0 && list.indexOf(v) === k;
+    }) : [];
+  }
+  function load() {
+    try { return clean(JSON.parse(window.localStorage.getItem(KEY))); } catch (e) { return likes; }
+  }
+  function save() {
+    try { window.localStorage.setItem(KEY, JSON.stringify(likes)); } catch (e) { /* keep the in-memory list */ }
+  }
+
+  /* ── Streamlit component protocol ── */
+  function post(type, data) {
+    window.parent.postMessage(Object.assign({isStreamlitMessage: true, type: 'streamlit:' + type}, data), '*');
+  }
+  function send() { post('setComponentValue', {dataType: 'json', value: {likes: likes, open: open}}); }
+
+  /* ── Hearts: aria-pressed is owned here; app.py only says which fragrance each heart is for ── */
+  function paint() {
+    D.querySelectorAll('[data-like]').forEach(function (b) {
+      var on = String(likes.indexOf(Number(b.getAttribute('data-like'))) !== -1);
+      if (b.getAttribute('aria-pressed') !== on) b.setAttribute('aria-pressed', on);
+    });
+  }
+
+  /* ── Rows ── */
+  var calm = W.matchMedia('(prefers-reduced-motion: reduce)');
+  function arrows(row) {
+    var wrap = row.closest('.sa-row');
+    if (!wrap) return;
+    var end = row.scrollWidth - row.clientWidth;
+    wrap.querySelectorAll('[data-step]').forEach(function (b) {
+      b.disabled = b.getAttribute('data-step') === '-1' ? row.scrollLeft <= 2 : row.scrollLeft >= end - 2;
+    });
+  }
+  function step(row, dir, page) {
+    var card = row.firstElementChild;
+    if (!card) return;
+    var size = card.getBoundingClientRect().width + (parseFloat(W.getComputedStyle(row).columnGap) || 0);
+    var count = page ? Math.max(1, Math.floor(row.clientWidth / size)) : 1;
+    row.scrollBy({left: dir * count * size, behavior: calm.matches ? 'auto' : 'smooth'});
+  }
+  function allArrows() { D.querySelectorAll('[data-row]').forEach(arrows); }
+
+  /* ── Events are delegated from the document, so reruns and page switches need no re-binding ── */
+  function onClick(e) {
+    var t = e.target.closest ? e.target : e.target.parentElement;
+    var b = t && t.closest('[data-like], [data-open], [data-step]');
+    if (!b) return;
+    if (b.hasAttribute('data-like')) {
+      var id = Number(b.getAttribute('data-like'));
+      likes = load();
+      likes = likes.indexOf(id) === -1 ? likes.concat(id) : likes.filter(function (v) { return v !== id; });
+      save(); paint(); send();
+    } else if (b.hasAttribute('data-open')) {
+      open = {id: Number(b.getAttribute('data-open')), n: Date.now()};
+      send();
+      var main = D.querySelector('[data-testid="stMain"]');
+      if (main) main.scrollTo({top: 0, behavior: 'auto'});
+    } else {
+      step(b.closest('.sa-row').querySelector('[data-row]'), Number(b.getAttribute('data-step')), true);
+    }
+  }
+  function onKey(e) {
+    if ((e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    var wrap = e.target.closest && e.target.closest('.sa-row');
+    if (!wrap) return;
+    e.preventDefault();
+    step(wrap.querySelector('[data-row]'), e.key === 'ArrowLeft' ? -1 : 1, false);
+  }
+  function onScroll(e) { if (e.target.hasAttribute && e.target.hasAttribute('data-row')) arrows(e.target); }
+  function onStorage(e) {                        // liked or unliked in another tab
+    if (e.key !== KEY && e.key !== null) return;
+    likes = load(); paint(); send();
+  }
+
+  var queued = false;
+  var mo = new W.MutationObserver(function (records) {
+    if (queued || !records.some(function (r) {   // ignore Plotly's own updates (hovering the map)
+      return !(r.target.closest && r.target.closest('.js-plotly-plot'));
+    })) return;
+    queued = true;
+    W.requestAnimationFrame(function () { queued = false; paint(); allArrows(); });
+  });
+  mo.observe(D.body, {childList: true, subtree: true, attributes: true, attributeFilter: ['data-like']});
+  D.addEventListener('click', onClick);
+  D.addEventListener('keydown', onKey);
+  D.addEventListener('scroll', onScroll, {capture: true, passive: true});
+  W.addEventListener('resize', allArrows);
+  W.addEventListener('storage', onStorage);
+  W.__saLikesOff = function () {
+    mo.disconnect();
+    D.removeEventListener('click', onClick);
+    D.removeEventListener('keydown', onKey);
+    D.removeEventListener('scroll', onScroll, {capture: true});
+    W.removeEventListener('resize', allArrows);
+    W.removeEventListener('storage', onStorage);
+  };
+
+  likes = load();
+  paint(); allArrows();
+  post('componentReady', {apiVersion: 1});
+  post('setFrameHeight', {height: 0});
+  send();
+})();
+</script>

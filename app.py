@@ -6,15 +6,20 @@ Features:
   1. Dupe Finder      — find the most similar fragrances by scent DNA
   2. Scent Journey    — step-by-step path between two fragrances or two scent families
   3. Scent Map        — interactive 2D UMAP visualisation of all 24,063 fragrances
+  4. Discover         — recommendation rows built from liked fragrances (likes stay in the browser)
 """
 
+import datetime
 import hashlib
 import html
 import inspect
 import math
 import re
+from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import streamlit as st
+import streamlit.components.v1 as components
 import numpy as np
 import scipy.sparse as sp
 import pandas as pd
@@ -135,7 +140,7 @@ code {{ color:var(--gold); background:var(--glass-chip); }}
    Desktop: docked left, collapsed to short labels; hovering widens it over the content.
    Mobile: docked to the bottom, icon above short label.
    Labels are "icon, words", with the words only shown when expanded in <em>. */
-.stApp {{ --nav-x:20px; --nav-w:118px; --nav-open:236px; --nav-gap:4px; --nav-t:.28s; }}
+.stApp {{ --nav-x:20px; --nav-w:126px; --nav-open:236px; --nav-gap:4px; --nav-t:.28s; }}
 {NAV_SLOT} {{ position:fixed; z-index:100; min-width:0; }}
 {NAV_SLOT} :is([data-testid="stVerticalBlock"], [data-testid="stElementContainer"], [data-testid="stRadio"]) {{
   width:100% !important; max-width:none; animation:none !important; opacity:1 !important;   /* a fading or moving ancestor would break the blur */
@@ -151,6 +156,7 @@ code {{ color:var(--gold); background:var(--glass-chip); }}
 {NAV}:has(> :nth-child(2) input:checked) {{ --i:1; }}
 {NAV}:has(> :nth-child(3) input:checked) {{ --i:2; }}
 {NAV}:has(> :nth-child(4) input:checked) {{ --i:3; }}
+{NAV}:has(> :nth-child(5) input:checked) {{ --i:4; }}
 /* The gold pill: one item in size, moved by whole items, so it tracks the bar at any width. It springs a
    little past its target, and is lit like glass: a bright sheen across the top and a soft inner glow. */
 {NAV}::before {{
@@ -208,7 +214,7 @@ code {{ color:var(--gold); background:var(--glass-chip); }}
   {NAV} {{ flex-direction:row; padding:6px; }}
   {NAV} > * {{ flex:1 1 0; min-width:0; }}
   {NAV}::before {{
-    left:6px; top:6px; height:54px; width:calc((100% - 12px - 3 * var(--nav-gap)) / 4);
+    left:6px; top:6px; height:54px; width:calc((100% - 12px - 4 * var(--nav-gap)) / 5);
     transform:translateX(calc(var(--i) * (100% + var(--nav-gap))));
   }}
   {NAV} label {{ height:54px; justify-content:center; padding:0 4px; }}
@@ -429,6 +435,89 @@ code {{ color:var(--gold); background:var(--glass-chip); }}
 .sa-fam-card .eg em {{ color:var(--muted); font-style:normal; }}
 .sa-stats {{ display:flex; justify-content:space-between; font-family:var(--f-mono); font-size:12px; color:var(--faint); padding-top:14px; margin-top:6px; }}
 
+/* Like / save heart. The likes bridge sets aria-pressed from this browser's saved likes. */
+.sa-like {{
+  position:relative; z-index:2; flex:none; display:inline-grid; place-items:center; width:34px; height:34px; padding:0; cursor:pointer;
+  border-radius:50%; border:1px solid var(--edge); background:var(--glass-chip); color:var(--muted);
+  transition:color .18s var(--ease), border-color .18s var(--ease), background .18s var(--ease), transform .18s var(--ease);
+}}
+.sa-like::after {{ content:""; position:absolute; inset:-5px; border-radius:50%; }}   /* 44px touch target */
+.sa-like svg {{ width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linejoin:round; pointer-events:none; }}
+.sa-like:hover {{ color:var(--gold); border-color:var(--gold-line); }}
+.sa-like:active {{ transform:scale(.88); }}
+.sa-like[aria-pressed="true"] {{ color:var(--gold); border-color:var(--gold-line); background:var(--gold-soft); }}
+.sa-like[aria-pressed="true"] svg {{ fill:currentColor; }}
+.sa-like:focus-visible, .sa-btn:focus-visible, .sa-arrow:focus-visible {{ outline:2px solid var(--gold); outline-offset:2px; }}
+.sa-like-line {{ display:flex; justify-content:space-between; align-items:flex-start; gap:8px; }}
+.sa-like-line > :first-child {{ min-width:0; }}
+[data-testid="stElementContainer"]:has(iframe[title$="sa_likes"]) {{ display:none; }}
+
+/* Discover: scent of the day, Scent DNA, and horizontally swiped rows */
+.sa-btn {{
+  position:relative; padding:10px 18px; white-space:nowrap; border-radius:var(--r-sm); border:1px solid var(--gold-line); background:var(--gold-soft);
+  color:var(--gold); font-size:14px; font-weight:550; cursor:pointer; transition:background .18s var(--ease), transform .18s var(--ease);
+}}
+.sa-btn:hover {{ background:rgba(217,180,108,.22); transform:translateY(-1px); }}
+.sa-day {{ display:grid; grid-template-columns:minmax(0,190px) minmax(0,1fr); gap:32px; align-items:center; margin-bottom:22px; }}
+.sa-day-art svg {{ display:block; width:100%; height:auto; border-radius:18px; box-shadow:var(--shadow); }}
+.sa-day-info {{ display:flex; flex-direction:column; align-items:flex-start; gap:14px; min-width:0; }}
+.sa-day-info .sa-sel-name {{ margin:6px 0 0; overflow-wrap:anywhere; }}
+.sa-day-info p {{ margin:0; font-size:15px; line-height:1.6; color:var(--muted); max-width:56ch; }}
+.sa-day-acts {{ display:flex; align-items:center; gap:14px; }}
+.sa-dna {{ display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:28px 40px; margin-bottom:34px; }}
+.sa-dna-head {{ grid-column:1 / -1; display:flex; flex-direction:column; gap:8px; }}
+.sa-dna-head b {{ font-family:var(--f-display); font-weight:500; font-size:30px; line-height:1.1; color:var(--ink); }}
+.sa-dna-head p {{ margin:0; font-size:14px; line-height:1.6; color:var(--muted); }}
+.sa-dna-col {{ display:flex; flex-direction:column; gap:12px; min-width:0; }}
+.sa-dna-bar {{ display:grid; grid-template-columns:56px minmax(0,1fr) 40px; gap:12px; align-items:center; font-size:13px; color:var(--ink); }}
+.sa-dna-bar .sa-share {{ height:8px; border-radius:4px; }}
+.sa-dna-bar .sa-share i {{ border-radius:4px; }}
+.sa-dna-bar em {{ font-style:normal; font-family:var(--f-mono); font-size:12px; color:var(--muted); text-align:right; }}
+.sa-row {{ min-width:0; margin-bottom:26px; }}
+.sa-row-head {{ display:flex; justify-content:space-between; align-items:flex-end; gap:16px; margin-bottom:12px; }}
+.sa-row-head > div:first-child {{ min-width:0; }}
+.sa-row-head h3 {{ margin:0; padding:0; font-size:27px; font-weight:500; line-height:1.12; overflow-wrap:anywhere; }}
+.sa-row-head h3 em {{ color:var(--gold); }}
+.sa-row-head p {{ margin:4px 0 0; font-size:12.5px; color:var(--faint); }}
+.sa-arrows {{ display:flex; align-items:center; gap:8px; flex:none; }}
+.sa-arrow {{
+  width:36px; height:36px; padding:0; display:grid; place-items:center; border-radius:50%; cursor:pointer;
+  border:1px solid var(--edge); background:var(--glass); color:var(--ink); box-shadow:var(--edge-hi);
+  transition:color .18s var(--ease), border-color .18s var(--ease), opacity .18s var(--ease);
+}}
+.sa-arrow svg {{ width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }}
+.sa-arrow:hover {{ color:var(--gold); border-color:var(--gold-line); }}
+.sa-arrow:disabled {{ opacity:.35; cursor:default; color:var(--ink); border-color:var(--edge); }}
+.sa-scroller {{
+  display:flex; gap:14px; overflow-x:auto; overscroll-behavior-x:contain; scroll-snap-type:x mandatory; scroll-padding-left:4px;
+  padding:4px 4px 16px; border-radius:var(--r-md); scrollbar-width:thin; scrollbar-color:rgba(255,240,220,.18) transparent;
+}}
+.sa-scroller:focus-visible {{ outline:2px solid var(--gold); outline-offset:2px; }}
+.sa-rc {{
+  position:relative; flex:0 0 176px; min-width:0; scroll-snap-align:start; box-sizing:border-box; padding:10px 10px 14px;
+  display:flex; flex-direction:column; gap:10px;
+  background:var(--glass); border:1px solid var(--edge); border-radius:var(--r-md); box-shadow:var(--edge-hi), var(--shadow);
+  transition:transform .22s var(--ease), border-color .22s var(--ease), background .22s var(--ease);
+}}
+.sa-rc:hover {{ transform:translateY(-2px); border-color:var(--gold-line); background:var(--glass-hover); }}
+.sa-rc:has(.sa-rc-open:focus-visible) {{ outline:2px solid var(--gold); outline-offset:2px; }}
+.sa-rc-art svg {{ display:block; width:100%; height:auto; border-radius:12px; }}
+.sa-rc .sa-like {{ position:absolute; top:16px; right:16px; background:rgba(19,16,14,.62); border-color:rgba(255,240,220,.16); color:var(--ink); }}
+.sa-rc .sa-like[aria-pressed="true"] {{ color:var(--gold); border-color:var(--gold-line); }}
+.sa-rc-open {{ padding:0; border:0; background:none; text-align:left; cursor:pointer; outline:none; color:var(--ink);
+              font-family:var(--f-display); font-weight:500; font-size:20px; line-height:1.08; }}
+.sa-rc-open span {{ display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; overflow-wrap:anywhere; }}
+.sa-rc-open::after {{ content:""; position:absolute; inset:0; border-radius:inherit; }}   /* the whole card opens its matches */
+.sa-rc-brand {{ font-size:12px; color:var(--muted); margin-top:4px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }}
+.sa-rc .sa-tag {{ align-self:flex-start; margin-top:auto; }}
+@media (max-width:760px) {{
+  .sa-day {{ grid-template-columns:minmax(0,104px) minmax(0,1fr); gap:18px; padding:20px; align-items:start; }}
+  .sa-day-info .sa-sel-name {{ font-size:30px; }}
+  .sa-dna {{ grid-template-columns:minmax(0,1fr); padding:22px; }}
+  .sa-row-head h3 {{ font-size:24px; }}
+  .sa-rc {{ flex-basis:152px; }}
+}}
+
 /* ── Motion & polish (all of it is switched off under prefers-reduced-motion, below) ── */
 @property --n {{ syntax:'<integer>'; inherits:false; initial-value:0; }}
 :root {{ interpolate-size:allow-keywords; --enter:.28s; --stagger:50ms; }}
@@ -552,6 +641,7 @@ code {{ color:var(--gold); background:var(--glass-chip); }}
 @keyframes sa-page-dupe    {{ from {{ opacity:0; transform:translateY(6px) scale(.992) }} to {{ opacity:1; transform:none }} }}
 @keyframes sa-page-journey {{ from {{ opacity:0; transform:translateY(6px) scale(.992) }} to {{ opacity:1; transform:none }} }}
 @keyframes sa-page-map     {{ from {{ opacity:0; transform:translateY(6px) scale(.992) }} to {{ opacity:1; transform:none }} }}
+@keyframes sa-page-discover {{ from {{ opacity:0; transform:translateY(6px) scale(.992) }} to {{ opacity:1; transform:none }} }}
 [data-testid="stMain"] :is([data-testid="stElementContainer"]:not(:has([data-testid="stPlotlyChart"], .sa-card)):not([data-testid="stExpander"] *), [data-testid="stExpander"] details, .sa-card:not(:has(> .sa-vis))) {{
   animation-duration:.3s; animation-timing-function:var(--ease); animation-fill-mode:backwards;
 }}
@@ -559,6 +649,7 @@ code {{ color:var(--gold); background:var(--glass-chip); }}
 [data-testid="stMain"]:has(.sa-head[data-page="dupe"]) :is([data-testid="stElementContainer"]:not(:has([data-testid="stPlotlyChart"], .sa-card)):not([data-testid="stExpander"] *), [data-testid="stExpander"] details, .sa-card:not(:has(> .sa-vis))) {{ animation-name:sa-page-dupe; }}
 [data-testid="stMain"]:has(.sa-head[data-page="journey"]) :is([data-testid="stElementContainer"]:not(:has([data-testid="stPlotlyChart"], .sa-card)):not([data-testid="stExpander"] *), [data-testid="stExpander"] details, .sa-card:not(:has(> .sa-vis))) {{ animation-name:sa-page-journey; }}
 [data-testid="stMain"]:has(.sa-head[data-page="map"]) :is([data-testid="stElementContainer"]:not(:has([data-testid="stPlotlyChart"], .sa-card)):not([data-testid="stExpander"] *), [data-testid="stExpander"] details, .sa-card:not(:has(> .sa-vis))) {{ animation-name:sa-page-map; }}
+[data-testid="stMain"]:has(.sa-head[data-page="discover"]) :is([data-testid="stElementContainer"]:not(:has([data-testid="stPlotlyChart"], .sa-card)):not([data-testid="stExpander"] *), [data-testid="stExpander"] details, .sa-card:not(:has(> .sa-vis))) {{ animation-name:sa-page-discover; }}
 
 /* Sub-tabs (the mode radio on Find Your Scent and Scent Journey): the header carries the chosen mode,
    so switching it cross-fades everything below the radio while the header and radio stay put */
@@ -723,7 +814,6 @@ SCROLL_GAUGES_JS = """
 if 'unsafe_allow_javascript' in inspect.signature(st.html).parameters:
     st.html(SCROLL_GAUGES_JS % 'window', unsafe_allow_javascript=True)
 else:   # older Streamlit: a zero-height component iframe that runs the script against the app page
-    import streamlit.components.v1 as components
     components.html(SCROLL_GAUGES_JS % 'window.parent', height=0)
 
 
@@ -1079,7 +1169,7 @@ def chips(items, cls=''):
 
 
 PAGE_KEYS = {'Find Your Scent': 'fys', 'Dupe Finder': 'dupe',
-             'Scent Journey Navigator': 'journey', 'Interactive Scent Map': 'map'}
+             'Scent Journey Navigator': 'journey', 'Interactive Scent Map': 'map', 'Discover': 'discover'}
 
 
 def page_header(eyebrow, title, sub, mode=None):
@@ -1091,6 +1181,13 @@ def page_header(eyebrow, title, sub, mode=None):
       <h2 class="sa-title">{esc(title)}</h2>
       <p class="sa-sub">{esc(sub)}</p>
     </div>""")
+
+
+def like_button(i):
+    """Heart that likes / saves fragrance i. The likes bridge handles the click and the pressed state."""
+    return (f'<button type="button" class="sa-like" data-like="{int(i)}" aria-pressed="false" '
+            f'aria-label="Like {esc(df.at[i, "Label"])}">'
+            '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5 4.2 12.8a5 5 0 0 1 7.1-7.1l.7.7.7-.7a5 5 0 0 1 7.1 7.1Z"/></svg></button>')
 
 
 def selection_card(i):
@@ -1117,7 +1214,7 @@ def selection_card(i):
         </div>
         {radar_svg(accord_profile(i), fam_color(fam))}
       </div>
-      <div>{fam_tag(fam)}</div>
+      <div class="sa-like-line" style="align-items:center">{fam_tag(fam)}{like_button(i)}</div>
       <div>
         {tier('Top', 'first 15 min', row['Top Notes'])}
         {tier('Heart', '2–4 hours', row['Middle Notes'])}
@@ -1337,8 +1434,9 @@ def scent_visual_svg(i, uid, width=240):
     </svg>"""
 
 
-def scent_detail_html(i, uid):
-    """Detail panel: generated visual beside the fragrance's name, rating, accords and notes."""
+def scent_detail_html(i, uid, like=False):
+    """Detail panel: generated visual beside the fragrance's name, rating, accords and notes.
+    `like` adds the heart (left out inside match cards, which have their own)."""
     row = df.loc[i]
     year = '' if pd.isna(row['Year']) else f'<span class="sa-tag">{row["Year"]}</span>'
     accord_pills = ''.join(
@@ -1357,7 +1455,7 @@ def scent_detail_html(i, uid):
         <div class="sa-vis-name">{esc(row['Perfume Name'])}</div>
         <div class="sa-meta"><span class="sa-tag">{esc(row['Gender'].title())}</span>{year}
           <span class="sa-tag gold">★ {row['Rating']:.2f}</span>
-          <span class="sa-m-why">{row['Rating Count']:,} ratings</span></div>
+          <span class="sa-m-why">{row['Rating Count']:,} ratings</span>{like_button(i) if like else ''}</div>
         <div style="display:flex;flex-direction:column;gap:7px">
           <span class="sa-vis-label">Main accords</span><div class="sa-chips">{accord_pills}</div></div>
         <div>{tiers}</div>
@@ -1386,7 +1484,7 @@ def match_card(r, n_query_notes, top=False, q_notes=None, kind='pick'):
             <div class="sa-m-name">{esc(r['Perfume Name'])}</div>
             <div class="sa-m-brand">{esc(r['Brand'])}</div>
           </div>
-          <div class="sa-meta" style="margin:0"><span class="sa-rank">#{r['Rank']}</span><span class="sa-tag">{esc(r['Gender'].title())}</span></div>
+          <div class="sa-meta" style="margin:0"><span class="sa-rank">#{r['Rank']}</span><span class="sa-tag">{esc(r['Gender'].title())}</span>{like_button(r['idx'])}</div>
         </div>
         <div class="sa-m-why">
           <span><b>{r['Shared Count']} of {n_query_notes}</b> notes shared</span>
@@ -1397,6 +1495,146 @@ def match_card(r, n_query_notes, top=False, q_notes=None, kind='pick'):
         {why_this_match(q_notes, r['idx'], kind) if q_notes is not None else ''}
         {scent_visual_toggle(r['idx'], f"c{r['idx']}")}
       </div>
+    </div>""")
+
+# ─────────────────────────────────────────────
+# DISCOVER HELPERS
+# Everything here arranges data the app already has: the similarity search behind the Dupe Finder,
+# the accord profiles behind the radars, and the K-Means scent families.
+# ─────────────────────────────────────────────
+LIKE_ROWS = 3        # "Because you like…" rows shown at once
+ROW_LENGTH = 12      # cards per row
+
+likes_component = components.declare_component('sa_likes', path=str(Path(__file__).parent / 'likes_bridge'))
+
+
+def likes_bridge(on_discover):
+    """
+    Mount the invisible likes bridge (likes_bridge/index.html) and store what it reports. Likes live in
+    the viewer's browser; the session only holds a copy. Runs as a fragment, so liking something
+    re-runs this function alone, and the whole page only on Discover, where the likes shape the content.
+    """
+    msg = likes_component(key='sa_likes', default=None)
+    if not isinstance(msg, dict):
+        return
+    known = lambda i: isinstance(i, int) and 0 <= i < len(df)
+    likes = [i for i in msg.get('likes') or [] if known(i)]
+    changed = likes != st.session_state.get('likes')
+    st.session_state['likes'] = likes
+    target = msg.get('open') or {}
+    if known(target.get('id')) and target.get('n') != st.session_state.get('opened_n'):
+        st.session_state['opened_n'] = target.get('n')
+        st.session_state['open_in_dupe'] = target['id']     # picked up before the navigation is drawn
+        st.rerun()
+    if changed and on_discover:
+        st.rerun()
+
+
+likes_bridge = (getattr(st, 'fragment', None) or st.experimental_fragment)(likes_bridge)
+
+
+def viewer_today():
+    """Today's date where the viewer is, when Streamlit knows their time zone; otherwise the server's."""
+    try:
+        return datetime.datetime.now(ZoneInfo(st.context.timezone)).date()
+    except Exception:       # older Streamlit, or an unknown zone
+        return datetime.date.today()
+
+
+def seeded_rng(text):
+    """The same text always gives the same picks, on every machine."""
+    return np.random.RandomState(int(hashlib.md5(text.encode('utf-8')).hexdigest()[:8], 16))
+
+
+def scent_of_the_day(day):
+    """A well-known, well-rated fragrance chosen by the date alone, so it holds for the whole day."""
+    pool = np.where((df['Rating Count'] >= WELL_KNOWN_MIN_RATINGS) & (df['Rating'] >= 4))[0]
+    return int(seeded_rng(f'day {day.isoformat()}').choice(pool))
+
+
+def popular_picks(day):
+    """A weekly rotation of the 100 most-rated fragrances (the data has no weekly popularity)."""
+    year, week, _ = day.isocalendar()
+    return [int(i) for i in seeded_rng(f'week {year}-{week}').choice(ORDER[:100], ROW_LENGTH, replace=False)]
+
+
+def least_liked_family(likes, day):
+    """The scent family with the fewest likes. Ties are settled by the date, so it varies day to day."""
+    counts = df.loc[likes, 'KMeans_Scent_Family'].value_counts()
+    fewest = min(counts.get(f, 0) for f in FAMILIES)
+    return str(seeded_rng(f'family {day.isoformat()}').choice([f for f in FAMILIES if counts.get(f, 0) == fewest]))
+
+
+def scent_dna(likes):
+    """Average the liked fragrances: share of each accord group (from the same 0–10 profiles as the
+    radars), their strongest single accords, and the notes that recur most."""
+    profile = np.mean([accord_profile(i) for i in likes], axis=0)
+    share = profile / max(profile.sum(), 1e-9)
+    groups = sorted(((a, float(s)) for a, s in zip(AXES, share) if s >= .005), key=lambda x: -x[1])
+    accords = {}
+    for i in likes:
+        for rank, a in enumerate(df.at[i, 'Accords']):
+            accords[a] = accords.get(a, 0) + 5 - rank
+    in_likes = np.asarray(X_bin[likes].sum(axis=0)).ravel()       # how many likes contain each note
+    weight = np.asarray(X[likes].sum(axis=0)).ravel()             # ties: the more prominent note first
+    top = np.lexsort((-weight, -in_likes))[:8]
+    return groups, sorted(accords, key=lambda a: -accords[a])[:3], [note_arr[j] for j in top if in_likes[j]]
+
+
+def day_card(i):
+    row = df.loc[i]
+    accords = [ACCORD_WORDS.get(a, a) for a in row['Accords'][:2]]
+    reason = (f'{_a(" and ".join(accords)).capitalize()} scent that {row["Rating Count"]:,} people have rated '
+              f'{row["Rating"]:.2f} out of 5 on average.')
+    render(f"""
+    <div class="sa-card sa-day">
+      <div class="sa-day-art">{scent_visual_svg(i, f'day{i}')}</div>
+      <div class="sa-day-info">
+        <span class="sa-eyebrow">Scent of the day</span>
+        <div><div class="sa-sel-brand">{esc(row['Brand'])}</div><div class="sa-sel-name">{esc(row['Perfume Name'])}</div></div>
+        <div class="sa-meta" style="margin:0"><span class="sa-tag gold">★ {row['Rating']:.2f}</span>{fam_tag(row['KMeans_Scent_Family'])}</div>
+        <p>{esc(reason)}</p>
+        <div class="sa-day-acts"><button type="button" class="sa-btn" data-open="{i}">See matches</button>{like_button(i)}</div>
+      </div>
+    </div>""")
+
+
+def dna_card(likes):
+    groups, accords, notes = scent_dna(likes)
+    lean = _join([g for g, _ in groups[:2]]) if groups else 'your own way'
+    bars = ''.join(
+        f'<div class="sa-dna-bar"><span>{g}</span><div class="sa-share"><i style="width:{s * 100:.0f}%;background:{AXIS_COLORS[g]}"></i></div>'
+        f'<em>{s * 100:.0f}%</em></div>' for g, s in groups)
+    render(f"""
+    <div class="sa-card sa-dna">
+      <div class="sa-dna-head">
+        <span class="sa-eyebrow">Your scent DNA</span>
+        <b>You lean {esc(lean)}</b>
+        <p>Averaged from {len(likes)} liked fragrance{'s' if len(likes) != 1 else ''}. Strongest accords: {esc(_join([a.title() for a in accords]))}.</p>
+      </div>
+      <div class="sa-dna-col"><span class="sa-label">Accord groups</span>{bars}</div>
+      <div class="sa-dna-col"><span class="sa-label">Signature notes</span>{chips([n.title() for n in notes])}</div>
+    </div>""")
+
+
+def discover_row(key, title, sub, items, seed=None):
+    """One horizontally scrolling row. `title` is HTML; `items` is a list of (fragrance index, tag text).
+    `seed` is the liked fragrance behind the row: its heart sits in the header, so it can be unliked here."""
+    cards = ''.join(
+        f"""<div class="sa-rc" role="listitem">
+          <div class="sa-rc-art">{scent_visual_svg(i, f'{key}{i}', 176)}</div>
+          <div style="min-width:0"><button type="button" class="sa-rc-open" data-open="{i}" title="See matches in the Dupe Finder"><span>{esc(df.at[i, 'Perfume Name'])}</span></button>
+          <div class="sa-rc-brand">{esc(df.at[i, 'Brand'])}</div></div>
+          <span class="sa-tag gold">{esc(tag)}</span>{like_button(i)}
+        </div>""" for i, tag in items)
+    arrow = ('<button type="button" class="sa-arrow" data-step="{}" aria-label="{}">'
+             '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="{}"/></svg></button>')
+    label = esc(re.sub(r'<[^>]+>', '', title))
+    render(f"""
+    <div class="sa-row">
+      <div class="sa-row-head"><div><h3>{title}</h3><p>{esc(sub)}</p></div>
+        <div class="sa-arrows">{like_button(seed) if seed is not None else ''}{arrow.format(-1, 'Previous', 'M10 3 5 8l5 5')}{arrow.format(1, 'Next', 'm6 3 5 5-5 5')}</div></div>
+      <div class="sa-scroller" data-row role="list" tabindex="0" aria-label="{label}">{cards}</div>
     </div>""")
 
 # ─────────────────────────────────────────────
@@ -1473,13 +1711,15 @@ def build_scent_map(highlight_idx=None, sample_n=5000, mask=None, color_by='fami
 # ─────────────────────────────────────────────
 FIND_YOUR_SCENT, DUPE_FINDER = '◎  Find Your Scent', '✦  Dupe Finder'
 SCENT_JOURNEY, SCENT_MAP = '↝  Scent Journey Navigator', '⌗  Interactive Scent Map'
-PAGES = [FIND_YOUR_SCENT, DUPE_FINDER, SCENT_JOURNEY, SCENT_MAP]      # navigation order
+DISCOVER = '❖  Discover'
+PAGES = [FIND_YOUR_SCENT, DUPE_FINDER, SCENT_JOURNEY, SCENT_MAP, DISCOVER]      # navigation order
 # Shown in the bar as icon + words; *emphasised* words only appear when the desktop bar is expanded
 NAV_LABELS = {
     FIND_YOUR_SCENT: '**◎** Find *Your Scent*',
     DUPE_FINDER: '**✦** Dupe *Finder*',
     SCENT_JOURNEY: '**↝** *Scent* Journey *Navigator*',
     SCENT_MAP: '**⌗** *Interactive Scent* Map',
+    DISCOVER: '**❖** Discover',
 }
 render("""
 <div class="sa-brand">
@@ -1487,8 +1727,15 @@ render("""
   <h1>Scent Analytics</h1>
 </div>
 <div class="sa-brand-sub">Fragrance Matcher</div>""")
+# "See matches" on Discover: switch to the Dupe Finder with that fragrance selected
+if 'open_in_dupe' in st.session_state:
+    st.session_state['nav'] = DUPE_FINDER
+    st.session_state['dupe_query'] = st.session_state.pop('open_in_dupe')
 with st.container():
-    page = st.radio('Navigate', PAGES, format_func=NAV_LABELS.get, label_visibility='collapsed')
+    page = st.radio('Navigate', PAGES, format_func=NAV_LABELS.get, label_visibility='collapsed', key='nav')
+likes_bridge(page == DISCOVER)
+if page != DISCOVER:
+    st.session_state.pop('discover_rows', None)      # the next visit starts with fresh rows
 render(f"""
 <div class="sa-foot">
   <b>{len(df):,} fragrances</b> · <b>{len(note_arr):,}</b> scent notes · Cosine + Jaccard similarity · K-Means + DBSCAN · UMAP · FYP · Muhammad Afif Akmal
@@ -1502,8 +1749,9 @@ if page == DUPE_FINDER:
                 'Pick a fragrance. We compare its top, heart and base notes against all '
                 f'{len(df):,} fragrances and rank the closest matches.')
 
+    st.session_state.setdefault('dupe_query', default_index('Aventus', 'Creed'))
     query = st.selectbox(
-        'Fragrance', ORDER, index=ORDER.index(default_index('Aventus', 'Creed')),
+        'Fragrance', ORDER, key='dupe_query',
         format_func=lambda i: df.at[i, 'Label'],
         help='Start typing a fragrance or brand name')
 
@@ -1622,11 +1870,11 @@ elif page == SCENT_JOURNEY:
         <div class="sa-step" style="--c:{c};--from:{prev_c};--to:{next_c}">
           <div class="sa-node"><span>{k + 1}</span>{hop}</div>
           <div class="sa-step-card{' ends' if kind in ('Start', 'Destination') else ''}">
-            <div>
+            <div class="sa-like-line"><div>
               <div class="sa-step-kind">{kind}</div>
               <div class="sa-step-name">{esc(df.at[i, 'Perfume Name'])}</div>
               <div class="sa-step-brand">{esc(df.at[i, 'Brand'])} · ★ {df.at[i, 'Rating']:.2f}</div>
-            </div>
+            </div>{like_button(i)}</div>
             {fam_tag(fam)}
             {radar_svg(profiles[k], c, 150, profiles[k - 1] if k else None, calm=True)}
             <div style="display:flex;flex-direction:column;gap:6px">
@@ -1685,7 +1933,7 @@ elif page == SCENT_MAP:
         if picked:
             render(f'<div class="sa-section" style="margin-top:14px"><h3>Scent visual</h3>'
                    f'<span>Click another dot to switch, or double-click the map to clear</span></div>')
-            render(f'<div class="sa-card">{scent_detail_html(picked[0], f"m{picked[0]}")}</div>')
+            render(f'<div class="sa-card">{scent_detail_html(picked[0], f"m{picked[0]}", like=True)}</div>')
         else:
             st.caption('Click any dot to see its generated scent visual.')
 
@@ -1878,3 +2126,49 @@ elif page == FIND_YOUR_SCENT:
         '⬇  Download results as CSV',
         data=results.drop(columns='idx').to_csv(index=False),
         file_name=csv_name, mime='text/csv', key='fys_csv')
+
+# ─────────────────────────────────────────────
+# PAGE 5: DISCOVER
+# ─────────────────────────────────────────────
+elif page == DISCOVER:
+    page_header('Discover', 'Scents picked around your taste',
+                'Like a fragrance anywhere in the app and this page fills with matches for it. '
+                'Your likes are saved in this browser only.')
+    likes = st.session_state.get('likes') or []
+    today = viewer_today()
+    day_card(scent_of_the_day(today))
+
+    # The rows are settled on arrival, so liking a card doesn't shuffle what you are browsing:
+    # an unliked seed drops out, and a new like only adds a row while there is room for one.
+    rows = st.session_state.get('discover_rows')
+    if rows is None:
+        rows = dict(seeds=likes[::-1][:LIKE_ROWS], seen=list(likes), family=None, popular=not likes)
+    rows['seeds'] = [i for i in rows['seeds'] if i in likes]
+    rows['seeds'] += [i for i in likes[::-1] if i not in rows['seeds'] and i not in rows['seen']][:LIKE_ROWS - len(rows['seeds'])]
+    if likes:
+        rows['family'] = rows['family'] or least_liked_family(likes, today)
+    if 'likes' in st.session_state:      # not before the browser has reported its likes
+        st.session_state['discover_rows'] = rows
+
+    if likes:
+        dna_card(likes)
+        for seed in rows['seeds']:
+            found, _ = find_similar(seed, top_n=ROW_LENGTH + len(rows['seen']))
+            items = [(i, f'{c * 100:.0f}% match') for i, c in zip(found['idx'], found['Combined']) if i not in rows['seen']]
+            discover_row(f's{seed}x', f'Because you like <em>{esc(df.at[seed, "Perfume Name"])}</em>',
+                         f'Closest matches to {df.at[seed, "Label"]} from other brands', items[:ROW_LENGTH], seed=seed)
+        family = rows['family']
+        members = [i for i in ORDER if df.at[i, 'KMeans_Scent_Family'] == family and i not in rows['seen']]
+        accords = next(f['accords'] for f in family_summary() if f['family'] == family)
+        discover_row('f', f'Explore a new family — <em>{esc(family)}</em>',
+                     f'Well-known scents from a family you have few likes in: mostly {_join(accords)}',
+                     [(i, f'★ {df.at[i, "Rating"]:.2f}') for i in members[:ROW_LENGTH]])
+    else:
+        render('<div class="sa-empty" style="margin-bottom:34px"><svg width="44" height="44" viewBox="0 0 44 44" aria-hidden="true">'
+               '<circle cx="22" cy="22" r="21" fill="rgba(217,180,108,.08)" stroke="rgba(217,180,108,.35)"/>'
+               '<path d="M22 32 13.4 23.5a5.6 5.6 0 0 1 7.9-7.9l.7.7.7-.7a5.6 5.6 0 0 1 7.9 7.9Z" fill="none" stroke="#d9b46c" stroke-width="1.6" stroke-linejoin="round"/></svg>'
+               '<div><b>Like a few fragrances first</b><span>Tap the heart on any fragrance, here or on '
+               'the other pages, to build your scent DNA and get matches.</span></div></div>')
+    if rows['popular'] or not likes:
+        discover_row('p', 'Popular this week', 'A weekly rotation of the 100 most-rated fragrances in the library',
+                     [(i, f'★ {df.at[i, "Rating"]:.2f}') for i in popular_picks(today)])
