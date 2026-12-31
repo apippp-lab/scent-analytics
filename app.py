@@ -135,7 +135,7 @@ code {{ color:var(--gold); background:var(--glass-chip); }}
    Desktop: docked left, collapsed to short labels; hovering widens it over the content.
    Mobile: docked to the bottom, icon above short label.
    Labels are "icon, words", with the words only shown when expanded in <em>. */
-.stApp {{ --nav-x:20px; --nav-w:128px; --nav-open:268px; --nav-gap:4px; --nav-t:.28s; }}
+.stApp {{ --nav-x:20px; --nav-w:118px; --nav-open:236px; --nav-gap:4px; --nav-t:.28s; }}
 {NAV_SLOT} {{ position:fixed; z-index:100; min-width:0; }}
 {NAV_SLOT} :is([data-testid="stVerticalBlock"], [data-testid="stElementContainer"], [data-testid="stRadio"]) {{
   width:100% !important; max-width:none; animation:none !important; opacity:1 !important;   /* a fading or moving ancestor would break the blur */
@@ -146,16 +146,22 @@ code {{ color:var(--gold); background:var(--glass-chip); }}
   background:var(--glass-strong); border:1px solid var(--edge); border-radius:26px;
   -webkit-backdrop-filter:blur(22px) saturate(180%); backdrop-filter:blur(22px) saturate(180%);
   box-shadow:inset 0 1px 0 rgba(255,244,230,.16), var(--shadow-lift);
+  overflow:hidden;   /* the pill's overshoot presses against the edge instead of leaving the bar */
 }}
 {NAV}:has(> :nth-child(2) input:checked) {{ --i:1; }}
 {NAV}:has(> :nth-child(3) input:checked) {{ --i:2; }}
 {NAV}:has(> :nth-child(4) input:checked) {{ --i:3; }}
-/* The gold pill: one item in size, moved by whole items, so it tracks the bar at any width */
+/* The gold pill: one item in size, moved by whole items, so it tracks the bar at any width. It springs a
+   little past its target, and is lit like glass: a bright sheen across the top and a soft inner glow. */
 {NAV}::before {{
   content:""; position:absolute; border-radius:18px; pointer-events:none;
-  background:linear-gradient(180deg,#e6c786,var(--gold) 55%,#cba459);
-  box-shadow:inset 0 1px 0 rgba(255,255,255,.35), 0 6px 16px -8px rgba(217,180,108,.55);
-  transition:transform .26s var(--ease);
+  background:
+    linear-gradient(180deg,rgba(255,255,255,.58),rgba(255,255,255,.16) 46%,transparent 54%),
+    radial-gradient(90% 70% at 50% 108%,rgba(255,236,190,.55),transparent 72%),
+    linear-gradient(180deg,#e2c07c,var(--gold) 50%,#c89f52);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.75), inset 0 0 10px rgba(255,243,214,.5), inset 0 -1px 1px rgba(110,74,20,.35),
+    0 6px 16px -8px rgba(217,180,108,.6);
+  transition:transform .42s cubic-bezier(.34,1.45,.5,1);
 }}
 {NAV} > * {{ position:relative; margin:0; padding:0; }}
 {NAV} label {{
@@ -177,15 +183,15 @@ code {{ color:var(--gold); background:var(--glass-chip); }}
 {NAV} label[data-focus-visible] {{ outline:2px solid var(--ink); outline-offset:-3px; }}
 
 @media (min-width:821px) {{
-  [data-testid="stMain"] {{ padding-left:calc(var(--nav-x) + var(--nav-w)); }}
+  [data-testid="stMain"] {{ padding-left:calc(var(--nav-x) + var(--nav-w) + 10px); }}   /* +10px: the wordmark is wider than the bar */
   .block-container {{ padding-left:2.25rem; }}
   {NAV_SLOT} {{ left:var(--nav-x); top:88px; width:fit-content !important; }}
-  {NAV} {{ flex-direction:column; width:var(--nav-w); transition:width var(--nav-t) ease; }}
+  {NAV} {{ flex-direction:column; width:var(--nav-w); padding:7px; transition:width var(--nav-t) ease; }}
   {NAV} > * {{ flex:none; width:100%; }}
-  {NAV} label {{ height:46px; padding-right:8px; }}
+  {NAV} label {{ height:46px; padding:0 7px; }}
   {NAV} label p {{ font-size:15px; }}
-  {NAV}::before {{ inset:8px 8px auto; height:46px; transform:translateY(calc(var(--i) * (100% + var(--nav-gap)))); }}
-  {NAV} label p strong {{ margin-right:9px; }}
+  {NAV}::before {{ inset:7px 7px auto; height:46px; transform:translateY(calc(var(--i) * (100% + var(--nav-gap)))); }}
+  {NAV} label p strong {{ margin-right:8px; }}
   {NAV} label p em {{
     display:block; overflow:hidden; max-width:0; opacity:0;
     transition:max-width var(--nav-t) ease, opacity var(--nav-t) ease, margin var(--nav-t) ease;
